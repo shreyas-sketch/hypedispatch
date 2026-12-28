@@ -8,14 +8,14 @@ import os from 'os';
 import path from 'path';
 
 // Fake Claude: writes a valid message from whatever fact sheet it's given
-const prompts = [];
+const prompts = [], bodies = [];
 const fake = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const j = JSON.parse(body);
     const user = j.messages[0].content;
-    prompts.push(user);
+    prompts.push(user); bodies.push({ ...j, url: req.url, beta: req.headers['anthropic-beta'] });
     const fs_ = JSON.parse(user.match(/FACT SHEET:\n([\s\S]*?)\n\n(?:The workshop|TASK)/)[1]);
     const text = user.includes('RESCHEDULED')
       ? `📅 New date alert! *${fs_.title}* is moving.\n\nIt's now on *${fs_.date_text}, ${fs_.time_text}* (it was ${fs_.old_date_text}).\n\nSorry for the shuffle 🙏 Your spot is safe.\n\nSame content. Same energy. Just a new slot on the calendar.\n\n🔥 Everything we planned is still coming your way, and it is going to be worth every minute.\n\nUpdate your calendar right now ✨`
@@ -103,6 +103,11 @@ save();
 await at('2026-10-08T09:00:00'); assert.equal(dryRunSent.length, 14, 'announce now');
 assert.ok(dryRunSent[12].text.includes('Monday, 12 October') && dryRunSent[12].text.includes('8 PM IST'), 'keeps old time when only date changes');
 
+// Messages are written by Sonnet 5.6: no temperature, room for thinking, refusal fallback on
+const msgReq = bodies.find((b) => b.model === 'claude-sonnet-5-6');
+assert.ok(msgReq, 'messages written by claude-sonnet-5-6');
+assert.equal(msgReq.temperature, undefined); assert.equal(msgReq.max_tokens, 16000); assert.equal(msgReq.output_config.effort, 'medium');
+assert.equal(msgReq.fallbacks, 'default'); assert.ok(String(msgReq.beta).includes('server-side-fallback-2026-07-01'));
 assert.ok(prompts.some((p) => p.includes('BUILD-UP STAGE') && p.includes("TODAY'S ANGLE")), 'daily hype prompts carry the build-up stage and angle');
 assert.ok(new Set(prompts.map((p) => (p.match(/TODAY'S ANGLE: ([^.]+)/) || [])[1]).filter(Boolean)).size > 1, 'the angle changes from day to day');
 console.log(`Scheduler test passed ✓  (${dryRunSent.length} messages across the week)\n\nReschedule announcement:\n${ann}`);

@@ -11,11 +11,14 @@ export const LENGTH_RE = () => /(?<![\d.])\b([1-5])[-\s]days?\b|\b(one|two|three
 export const lengthsIn = (s) => [...String(s || '').matchAll(LENGTH_RE())].map((m) => (m[1] ? Number(m[1]) : NUM[m[2].toLowerCase()]));
 
 const FACT_MODEL = process.env.FACT_MODEL || 'claude-sonnet-5-5';
-const MSG_MODEL = process.env.MSG_MODEL || 'claude-haiku-4-5-20251001';
+const MSG_MODEL = process.env.MSG_MODEL || 'claude-sonnet-5-6';
+// Sonnet/Opus 5.x and Fable always think before writing: no temperature (rejected), thinking counts toward max_tokens,
+// and if a safety check ever declines a message the API retries it on a fallback model in the same call
+const THINKS = (m) => /(sonnet|opus|haiku)-5|fable|mythos/i.test(m);
 
 let client;
 // reads ANTHROPIC_API_KEY. Short timeout so a slow API can't hold up a scheduled send for long (falls back to the template)
-const ai = () => (client ||= new Anthropic({ timeout: 60_000, maxRetries: 2 }));
+const ai = () => (client ||= new Anthropic({ timeout: 120_000, maxRetries: 2 })); // thinking models can take a bit longer
 
 const textOf = (res) => {
   if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');
@@ -195,11 +198,17 @@ function rescheduleExtra(f = {}) {
 }
 
 export async function draftMessage(ws, phase, previous = [], feedback = '', today = '') {
-  const res = await ai().messages.create({
+  const thinks = THINKS(MSG_MODEL);
+  const create = thinks ? (body) => ai().beta.messages.create(body) : (body) => ai().messages.create(body);
+  const res = await create({
     model: MSG_MODEL,
-    max_tokens: 4000, // room for newer models that think before writing
-    // Newer Sonnet/Opus models reject custom temperature; only send it to Haiku
-    ...(/haiku/i.test(MSG_MODEL) ? { temperature: 1 } : {}),
+    ...(thinks
+      ? {
+        max_tokens: 16000, // thinking counts toward this; the message itself is short
+        output_config: { effort: 'medium' },
+        ...(/sonnet-5|opus-5|fable/i.test(MSG_MODEL) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+      }
+      : { max_tokens: 4000, ...(/haiku/i.test(MSG_MODEL) ? { temperature: 1 } : {}) }), // older models
     system: MSG_SYSTEM,
     messages: [{
       role: 'user',
