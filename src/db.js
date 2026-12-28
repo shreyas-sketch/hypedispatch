@@ -24,7 +24,8 @@ export function db() {
     delete cache.seeded;
     cache.clearedV1 = new Date().toISOString();
     if (had) cache.log = [{ at: cache.clearedV1, level: 'info', msg: 'All programmes and workshops were cleared for a fresh start. Add your programmes on the Programmes tab.', kind: 'change' }, ...(cache.log || [])];
-    fs.writeFileSync(FILE, JSON.stringify(cache, null, 2));
+    fs.writeFileSync(FILE + '.tmp', JSON.stringify(cache, null, 2));
+    fs.renameSync(FILE + '.tmp', FILE);
   }
   for (const p of cache.programmes) delete p.pageText; // older versions stored the whole landing page here
   // Repair workshops a bad request may have damaged in older versions (wrong types would break pages and sends)

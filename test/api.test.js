@@ -84,6 +84,17 @@ try {
   const rs4 = await call('POST', '/api/workshops/ok/reschedule', { setupDate: '2027-11-29' });
   assert.equal(rs4.status, 200, 'only the setup call moves'); await call('DELETE', '/api/workshops/ok/reschedule');
   assert.equal((await call('POST', '/api/workshops/ok/reschedule', { setupDate: '2027-12-03' })).status, 400, 'setup after the workshop refused');
+  // QA: moving Day 1 so far earlier that the setup call would land in the past is refused
+  const soon = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10), past = new Date(Date.now() + 1 * 86400_000).toISOString().slice(0, 10);
+  assert.equal((await call('PUT', '/api/workshops/ok', { setupDate: '2027-11-21', setupTime: '18:00' })).status, 200);
+  const far = await call('POST', '/api/workshops/ok/reschedule', { date: soon });
+  assert.equal(far.status, 400, 'setup call would move into the past'); assert.ok(far.json.error.includes('Pick the new setup call date'));
+  assert.equal((await call('POST', '/api/workshops/ok/reschedule', { date: soon, setupDate: past })).status, 200, 'with a new setup date it works');
+  await call('DELETE', '/api/workshops/ok/reschedule');
+  // nothing changed (same times sent back by the form, custom time wording): refused, not announced
+  await call('PUT', '/api/workshops/ok', { timeLabel: '7 PM sharp' });
+  assert.equal((await call('POST', '/api/workshops/ok/reschedule', { startTime: '19:00', endTime: '22:00', setupTime: '18:00' })).status, 400, 'nothing changed');
+  await call('PUT', '/api/workshops/ok', { timeLabel: '' });
   assert.equal((await call('PUT', '/api/workshops/ok', { setupDate: '' })).json.setupTime, '', 'no setup call: its details are cleared');
 
   // valid edits still work, including on a workshop whose number was removed

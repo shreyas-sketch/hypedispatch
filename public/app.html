@@ -891,11 +891,12 @@ function openEditor(id, focus, prefill) {
   $('edTitle').textContent = cur ? cur.displayName : prefill?.copiedFrom ? `New run of ${progById(prefill.programmeId)?.name || 'workshop'}` : 'New workshop';
   const note = $('prefillNote');
   note.hidden = !prefill?.copiedFrom;
-  if (prefill?.copiedFrom) note.innerHTML = `⧉ Copied from <b>${esc(prefill.copiedFrom.displayName)}</b>: same number, links and times. Check the date, the <b>bonus form</b> and <b>Zoom</b> links are right for this run, then pick this run's groups below.`;
+  if (prefill?.copiedFrom) note.innerHTML = `⧉ Copied from <b>${esc(prefill.copiedFrom.displayName)}</b>: same number, links and times. Check the date${prefill.setupDate ? ', the setup call' : ''}, the <b>bonus form</b> and <b>Zoom</b>${prefill.setupLink ? ' and <b>setup call</b>' : ''} links are right for this run, then pick this run's groups below.`;
   $('delBtn').hidden = !cur;
   for (const k of F) $('f_' + k).value = k === 'dayOf' || k === 'active' ? String(w[k] !== false) : w[k] ?? ''; // missing = on, same as the scheduler
   $('f_days').value = String(w.days || w.daysShown || programmeDays(w.programmeId));
   $('f_hasSetup').value = String(!!w.setupDate); showSetup();
+  $('f_setupDate').dataset.day1 = w.date || ''; // moving the workshop moves the setup call with it
   document.querySelectorAll('.pvSetup').forEach((b) => { b.hidden = !(cur && hasSetupW(cur)); });
   renderMoreDates((w.datesShown || [w.date, ...(w.moreDates || [])]).slice(1));
   $('f_programmeId').onchange = () => { checkFacts(); if (!cur) { $('f_days').value = String(programmeDays($('f_programmeId').value)); renderMoreDates(); } if (!cur && !prefill) fillFromLastRun(); renderPlan(); }; checkFacts();
@@ -1195,7 +1196,8 @@ function closeEditor() {
 editor.addEventListener('cancel', (e) => { e.preventDefault(); closeEditor(); });
 editor.addEventListener('input', (e) => { if (e.target.id?.startsWith('f_')) renderPlan(); });
 editor.addEventListener('input', (e) => { if (e.target.id?.startsWith('r_')) rsSummary(); });
-editor.addEventListener('change', (e) => { if (e.target.id === 'f_hasSetup') { showSetup(); if ($('f_hasSetup').value === 'true' && !$('f_setupDate').value && $('f_date').value) $('f_setupDate').value = addDays($('f_date').value, -1); if (!$('f_setupTime').value) $('f_setupTime').value = $('f_startTime').value; } if (e.target.id === 'f_days' || e.target.id === 'f_date') renderMoreDates(); if (e.target.id === 'r_days') renderRsDates(); if (e.target.id?.startsWith('r_')) rsSummary(); if (e.target.id?.startsWith('f_')) renderPlan(); if (e.target.id === 'f_date' && allGroups.length) renderGroups(); });
+editor.addEventListener('change', (e) => { if (e.target.id === 'f_date') { const sd = $('f_setupDate'), was = sd.dataset.day1, now = $('f_date').value; if (was && now && was !== now && sd.value) sd.value = addDays(sd.value, diff(was, now)); sd.dataset.day1 = now; }
+  if (e.target.id === 'f_hasSetup') { showSetup(); if ($('f_hasSetup').value === 'true' && !$('f_setupDate').value && $('f_date').value) $('f_setupDate').value = addDays($('f_date').value, -1); if (!$('f_setupTime').value) $('f_setupTime').value = $('f_startTime').value; } if (e.target.id === 'f_days' || e.target.id === 'f_date') renderMoreDates(); if (e.target.id === 'r_days') renderRsDates(); if (e.target.id?.startsWith('r_')) rsSummary(); if (e.target.id?.startsWith('f_')) renderPlan(); if (e.target.id === 'f_date' && allGroups.length) renderGroups(); });
 fetch('/api/auth').then((r) => r.json()).then((a) => { $('logoutBtn').hidden = !a.needsPassword; }).catch(() => {});
 refresh(); setInterval(() => { if (!editor.open && !progDlg.open && !qpDlg.open) refresh(); else api('/api/state').then((s) => { S = s; }); }, 5000);
 </script>

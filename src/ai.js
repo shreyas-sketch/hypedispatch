@@ -247,6 +247,14 @@ export function validate(msg, ws, phase) {
   if (phase === 'hype' && COUNTDOWN.test(msg)) issues.push('it reads like a countdown');
   if ((phase === 'setuptomorrow' || phase === 'setupday') && !/\bset[\s-]?up\b/i.test(msg)) issues.push('say clearly that this is about the setup call');
   if (phase === 'hype' && ws.factSheet?.setup_date_text && !/\bset[\s-]?up\b/i.test(msg)) issues.push('mention the setup call (its date and time) as well as the workshop');
+  // after the setup call, messages are only about the workshop
+  if (ws.setupDate && !ws.factSheet?.setup_date_text && phase !== 'reschedule' && /\bset[\s-]?up call\b/i.test(msg)) issues.push('the setup call is over: write only about the workshop, never mention the setup call');
+  // setup reminders are only about the setup call: not the workshop's own date
+  if ((phase === 'setuptomorrow' || phase === 'setupday') && ws.factSheet?.date_text) {
+    const setupBits = String(ws.factSheet.setup_date_text || '').toLowerCase();
+    const eventBits = ws.factSheet.date_text.toLowerCase().match(/\b\d{1,2} [a-z]+|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/g) || [];
+    if (eventBits.some((b) => !setupBits.includes(b) && msg.toLowerCase().includes(b))) issues.push("this is only about the setup call: don't give the workshop's own date");
+  }
   // Never the wrong length, e.g. "2-day workshop" when this run is 1 day
   const n = Number(String(ws.factSheet?.length_text || '').split(' ')[0]);
   const was = phase === 'reschedule' ? Number(String(ws.factSheet?.old_length_text || '').split(' ')[0]) : 0; // "was 2 days, now 1"

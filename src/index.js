@@ -288,6 +288,7 @@ app.post('/api/workshops/:id/reschedule', wrap((req, res) => {
   if (hasSetup(after) || setupDate) {
     if (after.setupDate >= after.date) throw new Error('The setup call must be before the workshop (Day 1)');
     if (setupDate && setupDate < nowParts().date) throw new Error('The new setup call date is in the past');
+    if (!setupDate && hasSetup(ws) && ws.setupDate >= nowParts().date && after.setupDate < nowParts().date) throw new Error(`Moving Day 1 would move the setup call to ${after.setupDate}, which has passed. Pick the new setup call date too.`);
     if (!after.setupTime) throw new Error('Pick the setup call start time');
   }
   const same = after.date === ws.date && after.days === lengthOf(ws) && after.moreDates.join() === datesOf(ws).slice(1).join() && timeLabelOf(after) === timeLabelOf(ws) && setupText(after) === setupText(ws);

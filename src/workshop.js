@@ -97,7 +97,8 @@ export function rescheduledTo(ws, pr) {
   if (setupEndTime && setupTime && setupEndTime <= setupTime) setupEndTime = '';
   return {
     ...ws, date: pr.date, days, moreDates: more, startTime, endTime,
-    timeLabel: pr.timeLabel || (pr.startTime || pr.endTime ? '' : ws.timeLabel), // blank = derived from the times
+    // a custom "time as written" stays unless the time itself changes (the form always sends the current times)
+    timeLabel: pr.timeLabel || (startTime !== (ws.startTime || '') && pr.startTime || endTime !== (ws.endTime || '') && pr.endTime ? '' : ws.timeLabel),
     setupDate, setupTime: setupDate ? setupTime : undefined, setupEndTime: setupDate ? setupEndTime : undefined,
   };
 }
@@ -122,7 +123,8 @@ export const SETUP_PHASES = ['setuptomorrow', 'setupday'];
 // Once the setup call is over, messages are only about the workshop: drop the setup call from the facts
 export function forPhase(r, phase, today) {
   if (!r?.factSheet?.setup_date_text) return r;
-  const over = r.setupDate < today || (r.setupDate === today && phase === 'tomorrow'); // that message goes after the setup call
+  // "tomorrow" and workshop-day messages always go out on or after the setup day (after the call), whenever they're previewed
+  const over = r.setupDate < today || phase === 'tomorrow' || phase === 'dayof';
   if (SETUP_PHASES.includes(phase) || !over) return r;
   const factSheet = { ...r.factSheet };
   for (const k of ['setup_date_text', 'setup_time_text', 'setup_about', 'old_setup_text']) delete factSheet[k];

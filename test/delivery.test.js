@@ -344,6 +344,20 @@ assert.equal(dryRunSent.filter((m) => m.jid === 'late@g.us').length, 1, 'next mo
     d.workshops = d.workshops.filter((w) => w !== w18b);
   }
 
+  // QA: previews of the day-before and workshop-day messages never mention the setup call (they go out after it)
+  assert.equal(forPhase(resolve(w18), 'tomorrow', '2027-03-15').factSheet.setup_date_text, undefined);
+  assert.equal(forPhase(resolve(w18), 'dayof', '2027-03-15').factSheet.setup_date_text, undefined);
+  // after the setup call, a draft that still talks about it is rejected; a setup reminder giving the workshop date too
+  const later = forPhase(resolve(w18), 'hype', '2027-03-19');
+  assert.ok(validate('Remember the setup call? Now the real thing.', later, 'hype').some((i) => i.includes('setup call is over')));
+  assert.ok(!validate('Remember the setup call? Now the real thing.', forPhase(resolve(w18), 'hype', '2027-03-16'), 'hype').some((i) => i.includes('setup call is over')));
+  const wd = prettyDate('2027-03-21').split(', ')[1].toLowerCase(); // "21 march"
+  assert.ok(validate(`Setup call tomorrow, then the workshop on ${wd}`, { ...resolve(w18) }, 'setuptomorrow').some((i) => i.includes("workshop's own date")));
+  assert.ok(!validate('Setup call tomorrow at 6 PM', { ...resolve(w18) }, 'setuptomorrow').some((i) => i.includes("workshop's own date")));
+  // a custom "time as written" survives a reschedule that keeps the same times (the form always sends them)
+  assert.equal(rescheduledTo({ ...w18, timeLabel: '7 PM sharp' }, { date: '2027-03-28', startTime: '19:00', endTime: '22:00' }).timeLabel, '7 PM sharp');
+  assert.equal(rescheduledTo({ ...w18, timeLabel: '7 PM sharp' }, { date: '2027-03-28', startTime: '20:00' }).timeLabel, '', 'new time: derived again');
+
   // Reschedule: the setup call moves with day 1, or to its own new date; announcing only a setup change
   const mv = rescheduledTo(w18, { date: '2027-03-28' });
   assert.equal(mv.setupDate, '2027-03-25', 'keeps its gap'); assert.equal(mv.endTime, '22:00');
