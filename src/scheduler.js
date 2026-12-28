@@ -6,10 +6,10 @@ import os from 'os';
 import path from 'path';
 import { db, save, log } from './db.js';
 import { dataDir } from './paths.js';
-import { nowParts, phaseFor, sendTimeFor, addDays } from './time.js';
+import { nowParts, phaseFor, sendTimeFor, addDays, startOf } from './time.js';
 import { composeMessage, withLinks, linksFor } from './ai.js';
 import { sendText, sleep, isConnected, onSendRejected, describeRejection } from './wa.js';
-import { resolve, timeLabelOf, displayName, programmeOf, lengthText, snapshotOf, rescheduledTo } from './workshop.js';
+import { resolve, timeLabelOf, displayName, programmeOf, lengthText, snapshotOf, rescheduledTo, forPhase, setupText } from './workshop.js';
 
 const running = new Set();
 const sending = new Set(); // "date|phase|group" being sent right now, so two workshops can't both send to one group at once
@@ -62,7 +62,7 @@ function warnOnce(key, level, msg, extra = {}) {
   log(level, msg, extra);
 }
 
-const PHASE_NAME = { hype: 'daily hype message', tomorrow: '"it\'s tomorrow" reminder', dayof: 'workshop-day message', reschedule: 'date-change announcement' };
+const PHASE_NAME = { hype: 'daily hype message', tomorrow: '"it\'s tomorrow" reminder', dayof: 'workshop-day message', setuptomorrow: '"setup call tomorrow" reminder', setupday: 'setup-day message', reschedule: 'date-change announcement' };
 const clock = (hm) => { if (!hm) return ''; let [h, m] = hm.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}${m ? ':' + String(m).padStart(2, '0') : ''} ${ap}`; };
 
 // WhatsApp refused a message after it was sent: mark that group failed, retry only if it could help
@@ -139,9 +139,11 @@ function tickOne(ws, now, date, hm, d) {
     if (!phase || !slotDue) return;
     const key = `${ws.id}|${date}|${phase}`;
     const rec = d.sends.find((s) => s.key === key);
-    if (phase === 'dayof' && ws.startTime && hm >= ws.startTime && !rec?.done) {
-      if (rec) { rec.done = true; rec.note = 'stopped: the workshop had started'; save(); }
-      why(`the workshop had already started (${clock(ws.startTime)}) before it could go out`);
+    const starts = startOf(ws, phase);
+    if (starts && hm >= starts && !rec?.done) {
+      const what = phase === 'setupday' ? 'the setup call' : 'the workshop';
+      if (rec) { rec.done = true; rec.note = `stopped: ${what} had started`; save(); }
+      why(`${what} had already started (${clock(starts)}) before it could go out`);
       return;
     }
     if (!ws.groups?.length) { why('no WhatsApp groups are picked for it'); return; }
@@ -190,7 +192,7 @@ function lineupOne(orig, now, today, hm, d, days, out) {
       const time = sendTimeFor(ws, phase);
       const rec = d.sends.find((s) => s.key === `${ws.id}|${day}|${phase}`);
       if (rec?.done) continue; // already sent
-      if (i === 0 && phase === 'dayof' && ws.startTime && hm >= ws.startTime) continue; // workshop already started
+      if (i === 0 && startOf(ws, phase) && hm >= startOf(ws, phase)) continue; // workshop / setup call already started
       if (i === 0 && !rec && hm >= LATEST_SEND_TIME()) continue; // too late tonight
       // every group already got this type of message today from another workshop
       if (i === 0 && ws.groups?.length && ws.groups.every((g) => d.sends.some((s) => s.workshopId !== ws.id && s.date === day && s.phase === phase && s.results?.[g.jid]?.ok))) continue;
@@ -207,7 +209,7 @@ function lineupOne(orig, now, today, hm, d, days, out) {
 export async function runSend(ws, phase, date, key, now = new Date()) {
   const d = db();
   const name = displayName(ws);
-  const r = resolve(ws);
+  const r = forPhase(resolve(ws), phase, date);
   if (!r) { warnOnce(`${ws.id}|${date}|why`, 'error', `${name}: today's ${PHASE_NAME[phase]} was NOT sent: its programme has no fact sheet yet (Programmes → Build)`, { kind: 'notsent', workshopId: ws.id }); return; }
   if (!ws.groups?.length) return;
 
@@ -231,7 +233,7 @@ export async function runReschedule(ws, date, now = new Date()) {
   const name = displayName(ws);
   const old = snapshotOf(ws);
   const next = rescheduledTo(ws, pr); // new date, length, later days and time
-  const r = resolve(next, old);
+  const r = forPhase(resolve(next, old), 'reschedule', date);
   if (!r) { warnOnce(`${ws.id}|${date}|reschedule|nofacts`, 'error', `${name}: the date change could NOT be announced: its programme has no fact sheet yet`, { kind: 'notsent', workshopId: ws.id }); return; }
 
   const out = await composeMessage(r, 'reschedule', d.history[ws.id] || []);
@@ -239,7 +241,8 @@ export async function runReschedule(ws, date, now = new Date()) {
   // Apply the change and create the send record together, so a crash can't lose it.
   // Stop if it was cancelled, changed (the next check announces the new one) or the workshop deleted while writing.
   if (ws.pendingReschedule !== pr || !db().workshops.includes(ws)) return;
-  Object.assign(ws, { date: next.date, days: next.days, moreDates: next.moreDates, startTime: next.startTime, timeLabel: next.timeLabel });
+  Object.assign(ws, { date: next.date, days: next.days, moreDates: next.moreDates, startTime: next.startTime, endTime: next.endTime, timeLabel: next.timeLabel,
+    setupDate: next.setupDate, setupTime: next.setupTime, setupEndTime: next.setupEndTime });
   ws.reschedules = [...(ws.reschedules || []), { from: old.date, to: next.date, fromDays: old.days, toDays: next.days, at: new Date().toISOString() }];
   delete ws.pendingReschedule;
   const rec = newRecord(ws, `${ws.id}|${date}|reschedule`, date, 'reschedule', withLinks(out.text, r, 'reschedule'), out);
@@ -248,7 +251,7 @@ export async function runReschedule(ws, date, now = new Date()) {
   save();
   const days = (w) => [w.date, ...(w.moreDates || [])].join(' + ');
   const what = [days(old) !== days(next) && `moved from ${days(old)} to ${days(next)}`, old.days !== next.days && `now ${lengthText(next.days)} instead of ${lengthText(old.days)}`,
-    (old.timeLabel || '') !== timeLabelOf(next) && 'start time changed'].filter(Boolean).join(', ') || 'details changed';
+    (old.timeLabel || '') !== timeLabelOf(next) && 'time changed', setupText(old) !== setupText(next) && (setupText(next) ? `setup call now ${setupText(next)}` : 'setup call removed')].filter(Boolean).join(', ') || 'details changed';
   log('info', `${name}: ${what}, announcing to ${ws.groups?.length || 0} groups`, { kind: 'change', workshopId: ws.id });
   logWritten(rec, out);
   if (ws.groups?.length) await deliver(ws, rec, now);

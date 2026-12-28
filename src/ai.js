@@ -102,6 +102,14 @@ Mention the date and time so they can block it.`,
 Mention it's tomorrow and the time (from the fact sheet). Tease 1-2 specific things they'll get, and make it clear the people who show up live get the most out of it. Tell them to set a reminder right now.`,
   dayof: `The workshop is TODAY. "We go live in a few hours, this is the moment you joined for" energy.
 Mention the time (from the fact sheet). Make it feel like an event they can't afford to skip: remind them what they'll walk away with, and push them to join on time because the start matters.`,
+  setuptomorrow: `The SETUP CALL is TOMORROW (setup_date_text, setup_time_text in the fact sheet). This message is ONLY about the setup call.
+The setup call is a short call before the workshop to get everyone set up and ready, so they get the most out of the live workshop. [SETUP_ABOUT]
+Mention it's tomorrow and its time. Make them feel that skipping it means starting the workshop on the back foot. Tell them to set a reminder right now.
+Do NOT give the workshop's own date or time in this message, and do not hype the workshop content beyond one line: this one is about tomorrow's setup call.`,
+  setupday: `The SETUP CALL is TODAY (setup_time_text in the fact sheet). This message is ONLY about the setup call.
+The setup call is a short call before the workshop to get everyone set up and ready, so they get the most out of the live workshop. [SETUP_ABOUT]
+"See you on the setup call in a few hours" energy. Mention the time. Push them to join on time.
+Do NOT give the workshop's own date or time in this message: this one is about today's setup call.`,
   reschedule: `The workshop has been RESCHEDULED from old_date_text/old_time_text to the new date_text/time_text in the fact sheet.
 Announce the new date and time clearly in the first line. Brief, warm apology for the change (one short phrase, no reason given, never invent a reason).
 Reassure them their spot is safe and nothing else changes. Then turn it into more hype: remind them of one thing they'll get and that the new date is the one not to miss. Tell them to update their calendar right now.`,
@@ -117,6 +125,7 @@ Hard rules:
 - Never ask them to register, sign up, enrol, buy or book. They already have. Talk to them as people who are in ("you're in", "your spot", "see you there").
 - Write the workshop name EXACTLY as the fact sheet's "title" (same words, same order), and the host's name exactly as "host". Never shorten or change them.
 - The workshop lasts exactly "length_text". Never call it a different length (no "2-day" for a 1-day workshop). For a workshop of more than one day, "date_text" lists every day: mention them all.
+- If the fact sheet has "setup_date_text", there is a SETUP CALL before the workshop (setup_date_text, setup_time_text), separate from the workshop itself (date_text, time_text). Unless the task says otherwise, mention BOTH clearly: the setup call's date and time, and the workshop's date and time. Never mix them up. Bold both. Only say what happens on the setup call if "setup_about" says so.
 - Every fact must come from the FACT SHEET. Do not invent numbers, results, testimonials, bonuses, scarcity, prices, names or claims. If unsure, leave it out.
 - Never write URLs or links.
 - Only use numbers that appear in the fact sheet.
@@ -149,6 +158,7 @@ SHAPE TO AIM FOR (about 70 words; the [brackets] are placeholders, fill them onl
 
 // What exactly changed in a reschedule: the date, the length, or both
 function rescheduleExtra(f = {}) {
+  if (f.what_changed === 'setup call') return `\nIMPORTANT: the workshop itself has NOT moved (date_text, time_text are unchanged). Only the SETUP CALL changed${f.old_setup_text ? ` (it was ${f.old_setup_text})` : ''}: it is now on setup_date_text, setup_time_text. Say that clearly in the first line. Do not say the workshop moved.`;
   if (f.what_changed === 'dates of the later days') return `\nIMPORTANT: day 1 has NOT changed. Only the date of a later day moved (compare date_text with old_date_text). Say clearly which day moved and its new date.`;
   if (!f.old_length_text) return '';
   const sameDate = f.what_changed === 'length'; // only the length changed
@@ -169,7 +179,7 @@ export async function draftMessage(ws, phase, previous = [], feedback = '') {
       content: [
         `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
         `The workshop date and time are ONLY what the fact sheet's date_text and time_text say.`,
-        `TASK:\n${PHASE_BRIEF[phase]}${phase === 'reschedule' ? rescheduleExtra(ws.factSheet) : ''}`,
+        `TASK:\n${PHASE_BRIEF[phase].replace('[SETUP_ABOUT]', ws.factSheet?.setup_about ? 'What happens on it: see setup_about.' : 'Never invent what happens on it beyond that.')}${phase === 'reschedule' ? rescheduleExtra(ws.factSheet) : ''}`,
         linkBrief(ws, phase),
         previous.length ? `PREVIOUS MESSAGES (do not repeat these):\n${previous.slice(-6).map((m, i) => `${i + 1}. ${m}`).join('\n\n')}\n(Any date in these may be outdated. Never copy dates from them.)` : '',
         feedback ? `Your last draft was rejected: ${feedback}. Fix that.` : '',
@@ -235,6 +245,8 @@ export function validate(msg, ws, phase) {
   if (bold < 2) issues.push('bold the workshop name and the date and time with single asterisks, *like this*');
   if (bold > 5) issues.push('too much bold, keep it to 2-3 parts');
   if (phase === 'hype' && COUNTDOWN.test(msg)) issues.push('it reads like a countdown');
+  if ((phase === 'setuptomorrow' || phase === 'setupday') && !/\bset[\s-]?up\b/i.test(msg)) issues.push('say clearly that this is about the setup call');
+  if (phase === 'hype' && ws.factSheet?.setup_date_text && !/\bset[\s-]?up\b/i.test(msg)) issues.push('mention the setup call (its date and time) as well as the workshop');
   // Never the wrong length, e.g. "2-day workshop" when this run is 1 day
   const n = Number(String(ws.factSheet?.length_text || '').split(' ')[0]);
   const was = phase === 'reschedule' ? Number(String(ws.factSheet?.old_length_text || '').split(' ')[0]) : 0; // "was 2 days, now 1"
@@ -260,9 +272,13 @@ export function validate(msg, ws, phase) {
 // Which links go under each message:
 //   form link (helps us tailor the workshop; filling it unlocks a surprise bonus): every message except on the workshop day
 //   Zoom link: the day before and the workshop day
+//   setup call link (or the Zoom link): the day before the setup call and the setup day
 export function linksFor(ws, phase) {
   const out = [];
   if (phase !== 'dayof' && ws.formLink) out.push({ kind: 'form', label: '🎁 *1-min form: help us tailor it for you + unlock your surprise bonus*', url: ws.formLink });
+  const setupLink = ws.setupLink || ws.zoomLink;
+  if (phase === 'setuptomorrow' && setupLink) out.push({ kind: 'setup call link', label: '🎥 *Setup call link (save it for tomorrow):*', url: setupLink });
+  if (phase === 'setupday' && setupLink) out.push({ kind: 'setup call link', label: '🎥 *Join the setup call here:*', url: setupLink });
   if ((phase === 'tomorrow' || phase === 'dayof') && ws.zoomLink) out.push({ kind: 'Zoom link', label: phase === 'dayof' ? '🎥 *Join here:*' : '🎥 *Zoom link (save it for tomorrow):*', url: ws.zoomLink });
   return out;
 }
@@ -297,6 +313,13 @@ export function fallback(ws, phase) {
   const list = points.length ? `\n\n${points.map((x) => `👉 ${x}`).join('\n')}` : '';
   const host = f.host ? ` with *${f.host}*` : '';
   // ~60-80 words like the AI messages (links and signature go underneath). Only fact-sheet facts; the rest is general.
+  const setup = f.setup_date_text ? `${f.setup_date_text}${f.setup_time_text ? `, ${f.setup_time_text}` : ''}` : '';
+  if (phase === 'setuptomorrow') {
+    return `⏰ *Setup call tomorrow!*\n\nBefore *${title}* goes live, we get you set up and ready on a short setup call.\n\n📅 *Tomorrow, ${f.setup_time_text || 'at the scheduled time'}*\n\nIt makes sure you get the most out of the live workshop, right from the first minute.\n\nSkip it and you start on the back foot. Don't be that person 🔥\n\nSet a reminder right now and keep the time free 🙌`;
+  }
+  if (phase === 'setupday') {
+    return `🚀 *Setup call TODAY!*\n\nWe get you set up and ready for *${title}* on the setup call *today, ${f.setup_time_text || 'the scheduled time'}*.\n\nIt's short, and it means you walk into the live workshop fully prepared 💪\n\nJoin on time, with your questions ready.\n\nThe people who come to the setup call get far more out of the workshop. See you there ⏰`;
+  }
   if (phase === 'tomorrow') {
     return `⏰ *Tomorrow is the day!*\n\n*${title}*${host} goes live *${at}*.${list}\n\nYou're in. Now be there live from the very first minute.\n\nThe people who show up live get the most out of it. Don't be the one catching up later 🔥\n\nSet a reminder right now and keep the time free 🙌`;
   }
@@ -311,7 +334,10 @@ export function fallback(ws, phase) {
     return `📅 *New date alert!*\n\n*${title}* is now on *${at}*${f.old_date_text ? ` (earlier ${f.old_date_text}${f.old_time_text ? `, ${f.old_time_text}` : ''})` : ''}.\n\nSorry for the shuffle 🙏 Your spot is safe and nothing else changes.${list}\n\nUpdate your calendar right now so you don't miss it.\n\nSame energy, same content, just a new slot. This is still the one not to miss 🔥`;
   }
   if (phase === 'dayof') {
-    return `🚀 *It's TODAY!*\n\n*${title}*${host} goes live *today at ${when || 'the scheduled time'}*.\n\nThis is the moment you joined for 💪${list}\n\nGrab a notebook, find a quiet spot and join a few minutes early.\n\nBring your questions. The first few minutes set the tone, so be there right from the start ⏰`;
+    return `🚀 *It's TODAY!*\n\n*${title}*${host} goes live *today, ${when || 'the scheduled time'}*.\n\nThis is the moment you joined for 💪${list}\n\nGrab a notebook, find a quiet spot and join a few minutes early.\n\nBring your questions. The first few minutes set the tone, so be there right from the start ⏰`;
+  }
+  if (setup && phase === 'hype') {
+    return `🔥 *${title}* is coming, and you're in!\n\n🛠️ Setup call: *${setup}*\n📅 Workshop: *${at}*${list}\n\nCome to both: the setup call gets you ready, the workshop is where it all happens.\n\nThe people who show up live get the most out of it ⚡\n\nBlock both times right now 🙌`;
   }
   return `🔥 *${title}* is coming, and you're in!\n\n📅 *${at}*${list}\n\nThis is your chance to learn it live, ask your questions and leave with a clear next step.\n\nThe people who show up live get the most out of it. Don't be the one catching up later ⚡\n\nBlock the time right now 🙌`;
 }

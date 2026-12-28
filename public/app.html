@@ -36,6 +36,7 @@ main{max-width:1180px;margin:0 auto;padding:24px 28px 80px;display:grid;gap:20px
 .pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
 .pill.reschedule{background:var(--warn-soft);color:var(--warn)}
 .pill.hype{background:var(--hype-soft);color:var(--hype)}.pill.tomorrow{background:var(--tmr-soft);color:var(--tmr)}.pill.dayof{background:var(--day-soft);color:var(--day)}
+.pill.setuptomorrow,.pill.setupday{background:var(--chip,#eef2f7);color:var(--ink,#334)}
 button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:10px;cursor:pointer}
 button:hover{border-color:var(--muted)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -49,6 +50,7 @@ textarea.plain{min-height:0;font:inherit}
 label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--muted)}
 .form{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .form .span2{grid-column:span 2}.form .span4{grid-column:span 4}
+#rsForm .form{align-items:end}
 @media (max-width:860px){.form{grid-template-columns:1fr 1fr}.form .span4,.form .span2{grid-column:span 2}}
 .muted{color:var(--muted)}.small{font-size:12px}
 /* week grid */
@@ -226,6 +228,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
       <span><span class="pill hype">Hype</span> + bonus form</span>
       <span><span class="pill tomorrow">Tomorrow</span> + bonus form & Zoom link</span>
       <span><span class="pill dayof">Live today</span> + Zoom link</span>
+      <span><span class="pill setuptomorrow">Setup</span> only the setup call, the day before it and on the day</span>
       <span><span class="pill reschedule">Rescheduled</span> + bonus form, sent <span class="rsDelay">5</span> min after you save</span>
     </div>
   </section>
@@ -324,9 +327,21 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
         <label>Length
           <select id="f_days"><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="4">4 days</option><option value="5">5 days</option></select>
           </label>
-        <label class="span2">Start time (India time)
+        <label>Starts (IST)
           <input id="f_startTime" type="time"></label>
-        <div id="moreDates" class="span4 form" style="grid-template-columns:repeat(4,1fr)" hidden></div>
+        <label>Ends (optional)
+          <input id="f_endTime" type="time"></label>
+        <div id="moreDates" class="span4 form" hidden></div>
+        <label class="span4">Setup call before the workshop?
+          <select id="f_hasSetup"><option value="false">No setup call</option><option value="true">Yes, there's a setup call</option></select>
+          <span class="help">A short call before the live event. The day before it and on the day itself, only the setup call reminder goes out; after it, only the workshop reminders.</span></label>
+        <div id="setupBox" class="span4 form" hidden>
+          <label>Setup call date<input id="f_setupDate" type="date"></label>
+          <label>Starts (IST)<input id="f_setupTime" type="time"></label>
+          <label>Ends (optional)<input id="f_setupEndTime" type="time"></label>
+          <label>Setup call link<input id="f_setupLink" placeholder="Blank = the Zoom link"></label>
+          <label class="span4">What happens on it <span class="muted" style="font-weight:400">(optional, used in the messages)</span><input id="f_setupNote" maxlength="300" placeholder="e.g. We install the tools together and check your Zoom works"></label>
+        </div>
       </div>
       <div id="factWarn" class="small" style="margin-top:8px;color:var(--bad)"></div>
       <div id="prefillNote" class="hint" style="margin-top:10px" hidden></div>
@@ -385,17 +400,23 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
     </div>
 
     <div class="section" id="rsSection">
-      <h4><span class="step">5</span>Date or length changed? Reschedule</h4>
+      <h4><span class="step">5</span>Date, length or setup call changed? Reschedule</h4>
       <div id="rsPending"></div>
       <div id="rsForm">
-        <p class="muted small" style="margin:0 0 10px">Enter the new date, the new length (e.g. 2 days → 1 day), or both. An update message goes to the groups <b><span class="rsDelay">5</span> minutes</b> after you save, so you have time to cancel a mistake. After that, the daily messages continue with the new details.</p>
+        <p class="muted small" style="margin:0 0 10px">Change the date, the length (e.g. 2 days → 1 day), the times or the setup call. An update message goes to the groups <b><span class="rsDelay">5</span> minutes</b> after you save, so you have time to cancel a mistake. After that, the daily messages continue with the new details.</p>
         <div class="form">
           <label><span id="rDateLabel">New date</span> <span class="muted" style="font-weight:400">(blank = same)</span><input id="r_date" type="date"></label>
           <label>New length<select id="r_days"></select></label>
           <label>New start (IST)<input id="r_startTime" type="time"></label>
+          <label>New end<input id="r_endTime" type="time"></label>
           <label>New time as written <span class="muted" style="font-weight:400">(optional)</span><input id="r_timeLabel" placeholder="Blank = start time + IST"></label>
         </div>
         <div id="rsDates" class="form" style="margin-top:10px" hidden></div>
+        <div id="rsSetup" class="form" style="margin-top:10px" hidden>
+          <label>New setup call date<input id="r_setupDate" type="date" title="Blank = moves with Day 1, same gap"></label>
+          <label>New setup start<input id="r_setupTime" type="time"></label>
+          <label>New setup end<input id="r_setupEndTime" type="time"></label>
+        </div>
         <div id="rsSummary" class="small" style="margin-top:8px"></div>
         <div class="row" style="margin-top:10px">
           <button id="rsLater" class="primary" onclick="reschedule(false)">Save, announce in <span class="rsDelay">5</span> min</button>
@@ -411,6 +432,8 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
         <button onclick="preview('hype')">Daily hype</button>
         <button onclick="preview('tomorrow')">Day before</button>
         <button onclick="preview('dayof')">Workshop day</button>
+        <button class="pvSetup" onclick="preview('setuptomorrow')" hidden>Day before setup</button>
+        <button class="pvSetup" onclick="preview('setupday')" hidden>Setup day</button>
         <span id="pvMeta" class="small muted"></span>
       </div>
       <div id="pv"></div>
@@ -531,7 +554,7 @@ function renderWorkshops() {
   $('wsList').innerHTML = list.map((w) => {
     const st = wsStatus(w), past = isPast(w);
     return `<div class="wl" tabindex="0" role="button" onclick="openEditor('${w.id}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openEditor('${w.id}')}" title="Open">
-      <div><div class="nm">${esc(progById(w.programmeId)?.name || w.displayName)}</div><div class="small muted">${datesLabel(datesOfW(w))} · ${lenText(w.daysShown || 1)}${w.daysSource !== 'set' && !isPast(w) ? ' <span style="color:var(--warn)">(not confirmed)</span>' : ''}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}${w.name ? ' · ' + esc(w.name) : ''}</div></div>
+      <div><div class="nm">${esc(progById(w.programmeId)?.name || w.displayName)}</div><div class="small muted">${datesLabel(datesOfW(w))} · ${lenText(w.daysShown || 1)}${w.daysSource !== 'set' && !isPast(w) ? ' <span style="color:var(--warn)">(not confirmed)</span>' : ''}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}${w.setupShown ? ' · 🛠 Setup ' + esc(w.setupShown) : ''}${w.name ? ' · ' + esc(w.name) : ''}</div></div>
       <div class="st">${st.problem ? `<button class="pill ${st.cls}" title="${st.fixText}" onclick="event.stopPropagation();${st.fix}">${st.text} →</button>` : `<span class="pill ${st.cls}">${st.text}</span>`}</div>
       <div class="nx small muted">${esc(nextFor(w))}</div>
       <div class="acts" onclick="event.stopPropagation()">
@@ -565,10 +588,11 @@ function dupWorkshop(id) {
   let date = addDays(src.date, 7);
   while (date < S.now.date || taken.has(date)) date = addDays(date, 7);
   const copy = {};
-  for (const k of ['programmeId', 'days', 'startTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'formLink', 'zoomLink', 'account']) copy[k] = src[k];
+  for (const k of ['programmeId', 'days', 'startTime', 'endTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'formLink', 'zoomLink', 'account', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote']) copy[k] = src[k];
   const shift = diff(src.date, date); // later days keep the same gap after day 1
   copy.moreDates = (src.datesShown || []).slice(1).map((d) => addDays(d, shift));
   copy.days = src.days || src.daysShown;
+  if (hasSetupW(src)) copy.setupDate = addDays(src.setupDate, shift); // the setup call keeps its gap before day 1
   openEditor(null, null, { ...copy, date, firstSendDate: S.now.date, active: true, groups: [], copiedFrom: src });
 }
 
@@ -621,13 +645,15 @@ function renderTabs() {
 }
 
 // ---------- main view ----------
-const PHASE_LABEL = { hype: 'Hype', tomorrow: 'Tomorrow', dayof: 'Live today', reschedule: 'Rescheduled' };
+const PHASE_LABEL = { hype: 'Hype', tomorrow: 'Tomorrow', dayof: 'Live today', setuptomorrow: 'Setup tomorrow', setupday: 'Setup today', reschedule: 'Rescheduled' };
 function addDays(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function diff(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
-function phaseOn(w, day) { const d = diff(day, w.date); if (d < 0 && datesOfW(w).includes(day)) return 'event'; if (w.firstSendDate && day < w.firstSendDate && day !== w.date) return null; return d >= 2 ? 'hype' : d === 1 ? 'tomorrow' : d === 0 ? (w.dayOf !== false ? 'dayof' : 'event') : null; }
+function phaseOn(w, day) { const d = diff(day, w.date);
+  if (hasSetupW(w) && !(w.firstSendDate && day < w.firstSendDate)) { const s = diff(day, w.setupDate); if (s === 1) return 'setuptomorrow'; if (s === 0) return 'setupday'; } if (d < 0 && datesOfW(w).includes(day)) return 'event'; if (w.firstSendDate && day < w.firstSendDate && day !== w.date) return null; return d >= 2 ? 'hype' : d === 1 ? 'tomorrow' : d === 0 ? (w.dayOf !== false ? 'dayof' : 'event') : null; }
 
-const PHASE_TEXT = { hype: 'Daily hype', tomorrow: '"It\'s tomorrow" reminder', dayof: '"We\'re live today"', reschedule: 'Date change announcement' };
+const PHASE_TEXT = { hype: 'Daily hype', tomorrow: '"It\'s tomorrow" reminder', dayof: '"We\'re live today"', setuptomorrow: '"Setup call tomorrow" reminder', setupday: '"Setup call today"', reschedule: 'Date change announcement' };
 const LINK_TEXT = (l) => l.length ? '+ ' + l.map((k) => (k === 'form' ? 'bonus form' : k)).join(' & ') : 'no links';
+const hasSetupW = (w) => !!(w.setupDate && w.setupDate < w.date);
 let showAllLineup = false;
 function renderLineup() {
   const items = S.lineup;
@@ -681,9 +707,9 @@ function renderWeek() {
       const p = phaseOn(w, d);
       if (!p) return '<td></td>';
       if (p === 'event') return `<td class="cell"><div class="star">★ ${datesOfW(w).length > 1 ? `Day ${datesOfW(w).indexOf(d) + 1}` : 'Workshop'}</div></td>`;
-      const t = p === 'dayof' ? w.dayOfTime : w.sendTime;
+      const t = p === 'dayof' ? w.dayOfTime : p === 'setupday' ? setupSendTime(w) : w.sendTime;
       const sent = S.sends.find((s) => s.key === `${w.id}|${d}|${p}` && s.done);
-      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : ''}</td>`;
+      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}</td>`;
     }).join('');
     return `<tr><td class="name" tabindex="0" role="button" title="Open to edit, reschedule or preview" onclick="openEditor('${w.id}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openEditor('${w.id}')}">${esc(progById(w.programmeId)?.name || w.displayName)}<div class="small muted">${niceDate(w.date)}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}</div><div style="margin-top:4px">${warn}</div></td>${cells}</tr>`;
   }).join('');
@@ -840,7 +866,16 @@ async function buildFacts() {
 }
 
 // ---------- workshop editor ----------
-const F = ['name', 'programmeId', 'date', 'days', 'startTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'active', 'formLink', 'zoomLink', 'firstSendDate'];
+const F = ['name', 'programmeId', 'date', 'days', 'startTime', 'endTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'active', 'formLink', 'zoomLink', 'firstSendDate',
+  'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'];
+// Same rule as the server: the setup-day message goes at the workshop-day time, or an hour before an early setup call
+function setupSendTime(w) {
+  const t = w.dayOfTime || '10:00';
+  if (!w.setupTime || w.setupTime > t) return t;
+  const [h, m] = w.setupTime.split(':').map(Number), x = Math.max(0, h * 60 + m - 60);
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+}
+function showSetup() { $('setupBox').hidden = $('f_hasSetup').value !== 'true'; }
 function openEditor(id, focus, prefill) {
   cur = id ? S.workshops.find((w) => w.id === id) : null;
   const w = cur || prefill || { sendTime: '11:00', dayOf: true, dayOfTime: '10:00', active: true, date: addDays(S.now.date, 4), firstSendDate: S.now.date, startTime: '19:00' };
@@ -852,14 +887,18 @@ function openEditor(id, focus, prefill) {
   $('delBtn').hidden = !cur;
   for (const k of F) $('f_' + k).value = k === 'dayOf' || k === 'active' ? String(w[k] !== false) : w[k] ?? ''; // missing = on, same as the scheduler
   $('f_days').value = String(w.days || w.daysShown || programmeDays(w.programmeId));
+  $('f_hasSetup').value = String(!!w.setupDate); showSetup();
+  document.querySelectorAll('.pvSetup').forEach((b) => { b.hidden = !(cur && hasSetupW(cur)); });
   renderMoreDates((w.datesShown || [w.date, ...(w.moreDates || [])]).slice(1));
   $('f_programmeId').onchange = () => { checkFacts(); if (!cur) { $('f_days').value = String(programmeDays($('f_programmeId').value)); renderMoreDates(); } if (!cur && !prefill) fillFromLastRun(); renderPlan(); }; checkFacts();
   $('moreSettings').open = !!cur && (cur.active === false || cur.dayOf === false);
   $('f_account').innerHTML = '<option value="">Choose sending number…</option>' + S.accounts.map((a) => `<option value="${a.id}" ${a.id === w.account ? 'selected' : ''}>${esc(a.name)} (${a.status})</option>`).join('');
   picked = new Map((w.groups || []).map((g) => [g.jid, g]));
   allGroups = []; $('pv').innerHTML = ''; $('pvMeta').textContent = ''; $('testRow').hidden = true; $('gSearch').value = '';
-  ['r_date', 'r_startTime', 'r_timeLabel'].forEach((k) => { $(k).value = ''; });
-  $('r_startTime').value = w.startTime || '';
+  ['r_date', 'r_startTime', 'r_endTime', 'r_timeLabel', 'r_setupDate', 'r_setupTime', 'r_setupEndTime'].forEach((k) => { $(k).value = ''; });
+  $('r_startTime').value = w.startTime || ''; $('r_endTime').value = w.endTime || '';
+  $('r_setupTime').value = w.setupTime || ''; $('r_setupEndTime').value = w.setupEndTime || '';
+  $('rsSetup').hidden = !(cur && hasSetupW(cur) && cur.setupDate >= S.now.date);
   const nowDays = w.days || w.daysShown || 1;
   $('r_days').innerHTML = [1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === nowDays ? 'selected' : ''}>${lenText(n)}${n === nowDays ? ' (same as now)' : ''}</option>`).join('');
   renderRsDates();
@@ -896,7 +935,8 @@ function fillFromLastRun() {
   const last = S.workshops.filter((w) => w.programmeId === pid).sort((a, b) => b.date.localeCompare(a.date))[0];
   const note = $('prefillNote');
   if (!last) { note.hidden = true; return; }
-  for (const k of ['startTime', 'sendTime', 'dayOfTime', 'timeLabel']) $('f_' + k).value = last[k] || $('f_' + k).value;
+  for (const k of ['startTime', 'endTime', 'sendTime', 'dayOfTime', 'timeLabel', 'setupTime', 'setupEndTime', 'setupNote']) $('f_' + k).value = last[k] || $('f_' + k).value;
+  if (last.setupDate && last.setupDate < last.date && !$('f_setupDate').value && $('f_date').value) { $('f_hasSetup').value = 'true'; $('f_setupDate').value = addDays($('f_date').value, diff(last.date, last.setupDate)); showSetup(); }
   $('f_days').value = String(last.days || last.daysShown || $('f_days').value); renderMoreDates();
   $('f_dayOf').value = String(last.dayOf !== false);
   for (const k of ['formLink', 'zoomLink']) if (!$('f_' + k).value.trim()) $('f_' + k).value = last[k] || '';
@@ -919,10 +959,21 @@ function renderPlan() {
   const pTitle = progById(v('programmeId'))?.title || progById(v('programmeId'))?.factSheet?.title || '';
   const all = [date, ...(days > 1 ? [...document.querySelectorAll('#moreDates input')].map((x) => x.value || '?') : [])];
   rows.push(['🗓️', `<b>${days}-day workshop</b>${days > 1 ? ': ' + all.map((d, i) => `Day ${i + 1} ${d === '?' ? '<span style="color:var(--bad)">date missing</span>' : niceDate(d)}`).join(', ') : ` on ${niceDate(date)}`}${pTitle ? `. Messages call it <b>${esc(titleForLength(pTitle, days))}</b>` : ''}`]);
+  const sDate = v('hasSetup') === 'true' ? v('setupDate') : '';
+  const setupOn = sDate && sDate < date;
+  const sTime = v('setupTime'), sEnd = v('setupEndTime'), sLink = v('setupLink').trim() || zoom;
+  const span = (a, b) => a ? `${fmt12(a)}${b && b > a ? ' to ' + fmt12(b) : ''}` : '';
+  if (setupOn) rows.push(['🛠️', `<b>Setup call</b> on ${niceDate(sDate)}${sTime ? ', ' + span(sTime, sEnd) : ''}. Messages before it mention both the setup call and the workshop; after it, only the workshop.`]);
+  const setupDays = setupOn ? [addDays(sDate, -1), sDate] : [];
   const hypeFrom = first, hypeTo = addDays(date, -2);
-  if (hypeFrom <= hypeTo) rows.push(['📣', `<b>Daily hype message</b> ${hypeFrom === hypeTo ? `on ${niceDate(hypeFrom)}` : `every day from ${niceDate(hypeFrom)} to ${niceDate(hypeTo)}`} at ${send}${links([form && 'bonus form link'])}`]);
+  if (hypeFrom <= hypeTo) {
+    const skipped = setupDays.filter((d) => d >= hypeFrom && d <= hypeTo);
+    rows.push(['📣', `<b>Daily hype message</b> ${hypeFrom === hypeTo ? `on ${niceDate(hypeFrom)}` : `every day from ${niceDate(hypeFrom)} to ${niceDate(hypeTo)}`} at ${send}${links([form && 'bonus form link'])}${skipped.length ? ` (not on ${skipped.map(niceDate).join(' or ')}: setup reminders go out instead)` : ''}`]);
+  }
+  if (setupOn && setupDays[0] >= first) rows.push(['🛠️', `<b>"Setup call tomorrow" reminder</b> on ${niceDate(setupDays[0])} at ${send}${links([form && 'bonus form link', sLink && 'setup call link'])}. Only about the setup call.`]);
+  if (setupOn && sDate >= first) rows.push(['🛠️', `<b>"Setup call today"</b> on ${niceDate(sDate)} at ${fmt12(setupSendTime({ dayOfTime: v('dayOfTime'), setupTime: sTime }))}${links([form && 'bonus form link', sLink && 'setup call link'])}. Only about the setup call.`]);
   const dayBefore = addDays(date, -1);
-  if (dayBefore >= first) rows.push(['⏰', `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${send}${links([form && 'bonus form link', zoom && 'Zoom link'])}`]);
+  if (dayBefore >= first) rows.push(['⏰', setupDays.includes(dayBefore) ? `<b>No "It's tomorrow" reminder</b> on ${niceDate(dayBefore)}: that's a setup call day, so only the setup reminder goes out. The Zoom link goes out on the workshop day.` : `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${send}${links([form && 'bonus form link', zoom && 'Zoom link'])}`]);
   if (v('dayOf') === 'true' && date >= today) rows.push(['🚀', `<b>"We're live today"</b> on ${niceDate(date)} at ${dayOfAt}${links([zoom && 'Zoom link'])}`]);
   const p = progById(v('programmeId'));
   const notes = [];
@@ -943,6 +994,8 @@ function renderPlan() {
   if (cur && days !== cur.daysShown) notes.push(`ℹ️ Changing the length here only changes the messages from now on. To tell the groups about it, use <b>Reschedule</b> below instead.`);
   if (!form) notes.push('No bonus form link, so messages won\'t include one.');
   if (!zoom) notes.push('No Zoom link yet. Add it before the day-before message.');
+  if (v('hasSetup') === 'true' && sDate && sDate >= date) notes.push('⚠️ The setup call must be before the workshop (Day 1).');
+  if (v('hasSetup') === 'true' && (!sDate || !sTime)) notes.push('⚠️ Pick the setup call date and start time.');
   if (p?.signature) notes.push(`Every message ends with: ${waFormat(p.signature).replace(/\n/g, ' · ')}`);
   $('plan').innerHTML = (rows.length > 1 ? rows.map(([i, t]) => `<div class="item"><span>${i}</span><div>${t}</div></div>`).join('') : '<div class="empty">That date has passed, so nothing more will be sent.</div>')
     + (notes.length ? `<div class="small muted" style="display:grid;gap:4px;margin-top:4px">${notes.map((n) => `<div>${n}</div>`).join('')}</div>` : '');
@@ -969,7 +1022,7 @@ function renderReschedule() {
   $('rsForm').hidden = !!pr;
   document.querySelectorAll('.rsDelay').forEach((el) => { el.textContent = S.rescheduleDelay; });
   $('rsPending').innerHTML = pr ? `<div class="pending row">
-      <div class="grow"><b>${pr.date === cur.date ? 'Changing to' : 'Moving to'} ${datesLabel([pr.date, ...(pr.moreDates || [])])}${pr.days ? `, now ${lenText(pr.days)} (was ${lenText(cur.daysShown)})` : ''}${pr.startTime ? ', ' + fmt12(pr.startTime) : ''}</b>
+      <div class="grow"><b>${pr.date === cur.date ? 'Changing to' : 'Moving to'} ${datesLabel([pr.date, ...(pr.moreDates || [])])}${pr.days ? `, now ${lenText(pr.days)} (was ${lenText(cur.daysShown)})` : ''}${pr.startTime ? ', ' + fmt12(pr.startTime) : ''}${pr.setupDate ? ', setup call ' + niceDate(pr.setupDate) : ''}</b>
       <div class="small">${whenAnnounced(pr)}. You can still cancel until then. After that, daily messages continue toward the new date.</div></div>
       <button class="small" onclick="preview('reschedule')">Preview</button>
       <button class="small" onclick="cancelReschedule()">Cancel</button></div>` : '';
@@ -979,6 +1032,7 @@ function collect() {
   const b = {};
   for (const k of F) b[k] = $('f_' + k).value;
   b.dayOf = b.dayOf === 'true'; b.active = b.active === 'true'; b.days = Number(b.days);
+  if ($('f_hasSetup').value !== 'true') for (const k of ['setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote']) b[k] = '';
   b.moreDates = b.days > 1 ? [...document.querySelectorAll('#moreDates input')].map((x) => x.value) : [];
   b.account = $('f_account').value;
   b.groups = [...picked.values()];
@@ -988,6 +1042,7 @@ async function saveWorkshop(silent) {
   await busy(null, async () => {
     const body = collect();
     if (!silent && body.groups.length && !body.account) throw new Error('Pick the sending number');
+    if ($('f_hasSetup').value === 'true' && (!body.setupDate || !body.setupTime)) throw new Error('Pick the setup call date and start time (or choose "No setup call")');
     const twin = S.workshops.find((w) => w.id !== cur?.id && w.programmeId === body.programmeId && w.date === body.date);
     if (twin && (silent !== true || !cur) && !confirm(`${twin.displayName} already exists. Save anyway? Every message would go out twice.`)) return;
     cur = cur ? await api('/api/workshops/' + cur.id, { method: 'PUT', body }) : await api('/api/workshops', { method: 'POST', body });
@@ -1010,7 +1065,8 @@ function renderRsDates() {
   box.innerHTML = Array.from({ length: n - 1 }, (_, i) => `<label>New Day ${i + 2} date <span class="muted" style="font-weight:400">(blank = keep the gap)</span><input type="date" id="r_day${i + 2}" value="${keep[i] || ''}"></label>`).join('');
 }
 const rsMoreDates = () => { const v = [...document.querySelectorAll('#rsDates input')].map((x) => x.value); return v.length && v.every(Boolean) ? v : undefined; };
-const rsBody = (now) => ({ date: $('r_date').value, days: Number($('r_days').value), moreDates: rsMoreDates(), startTime: $('r_startTime').value, timeLabel: $('r_timeLabel').value, sendNow: now });
+const rsBody = (now) => ({ date: $('r_date').value, days: Number($('r_days').value), moreDates: rsMoreDates(), startTime: $('r_startTime').value, endTime: $('r_endTime').value, timeLabel: $('r_timeLabel').value,
+  ...(!$('rsSetup').hidden ? { setupDate: $('r_setupDate').value, setupTime: $('r_setupTime').value, setupEndTime: $('r_setupEndTime').value } : {}), sendNow: now });
 // One line saying what the groups will be told
 function rsSummary() {
   if (!cur) return;
@@ -1020,6 +1076,10 @@ function rsSummary() {
   if (b.days !== cur.daysShown) parts.push(`now <b>${lenText(b.days)}</b> instead of ${lenText(cur.daysShown)}`);
   if (b.moreDates) parts.push(b.moreDates.map((d, i) => `Day ${i + 2} on <b>${niceDate(d)}</b>`).join(', '));
   if (b.startTime && b.startTime !== cur.startTime) parts.push(`new start <b>${fmt12(b.startTime)}</b>`);
+  if (b.endTime && b.endTime !== (cur.endTime || '')) parts.push(`now ends <b>${fmt12(b.endTime)}</b>`);
+  if (b.setupDate && b.setupDate !== cur.setupDate) parts.push(`setup call on <b>${niceDate(b.setupDate)}</b>`);
+  else if (b.setupDate === '' && b.date && b.date !== cur.date && hasSetupW(cur)) parts.push(`setup call moves with it to <b>${niceDate(addDays(cur.setupDate, diff(cur.date, b.date)))}</b>`);
+  if (b.setupTime && b.setupTime !== (cur.setupTime || '')) parts.push(`setup call starts <b>${fmt12(b.setupTime)}</b>`);
   $('rsSummary').innerHTML = parts.length ? `The groups will be told: ${parts.join(', ')}.` : '';
 }
 async function reschedule(now) {
@@ -1027,7 +1087,8 @@ async function reschedule(now) {
   const lengthChanges = body.days !== cur.daysShown;
   const typed = [...document.querySelectorAll('#rsDates input')].filter((x) => x.value).length;
   if (typed && !body.moreDates) return toast('Fill in every later day\'s date, or leave them all blank to keep the gap');
-  if (!body.date && !lengthChanges && !body.moreDates && (!body.startTime || body.startTime === cur.startTime)) return toast('Pick the new date or the new length');
+  const setupChanges = (body.setupDate && body.setupDate !== cur.setupDate) || (body.setupTime && body.setupTime !== (cur.setupTime || '')) || (body.setupEndTime || '') !== (cur.setupEndTime || '') && 'setupEndTime' in body;
+  if (!body.date && !lengthChanges && !body.moreDates && (!body.startTime || body.startTime === cur.startTime) && (body.endTime || '') === (cur.endTime || '') && !setupChanges) return toast('Pick the new date, length, time or setup call');
   if (now && !confirm(`Announce the change to ${cur.groups?.length || 0} group(s) right now?`)) return;
   await busy(null, async () => {
     await api(`/api/workshops/${cur.id}/reschedule`, { method: 'POST', body });
@@ -1101,7 +1162,8 @@ async function preview(phase) {
   await busy(null, async () => {
     await saveWorkshop(true);
     $('pv').innerHTML = '<div class="empty">Writing…</div>';
-    const body = { phase, date: $('r_date').value, days: Number($('r_days').value), moreDates: rsMoreDates(), startTime: $('r_startTime').value, timeLabel: $('r_timeLabel').value };
+    const { sendNow, ...rest } = rsBody(false);
+    const body = { phase, ...rest };
     const r = await api(`/api/workshops/${cur.id}/preview`, { method: 'POST', body });
     pvText = r.text;
     $('pv').innerHTML = `<div class="preview">${waFormat(r.text)}</div>`;
@@ -1123,7 +1185,7 @@ function closeEditor() {
 editor.addEventListener('cancel', (e) => { e.preventDefault(); closeEditor(); });
 editor.addEventListener('input', (e) => { if (e.target.id?.startsWith('f_')) renderPlan(); });
 editor.addEventListener('input', (e) => { if (e.target.id?.startsWith('r_')) rsSummary(); });
-editor.addEventListener('change', (e) => { if (e.target.id === 'f_days' || e.target.id === 'f_date') renderMoreDates(); if (e.target.id === 'r_days') renderRsDates(); if (e.target.id?.startsWith('r_')) rsSummary(); if (e.target.id?.startsWith('f_')) renderPlan(); if (e.target.id === 'f_date' && allGroups.length) renderGroups(); });
+editor.addEventListener('change', (e) => { if (e.target.id === 'f_hasSetup') { showSetup(); if ($('f_hasSetup').value === 'true' && !$('f_setupDate').value && $('f_date').value) $('f_setupDate').value = addDays($('f_date').value, -1); if (!$('f_setupTime').value) $('f_setupTime').value = $('f_startTime').value; } if (e.target.id === 'f_days' || e.target.id === 'f_date') renderMoreDates(); if (e.target.id === 'r_days') renderRsDates(); if (e.target.id?.startsWith('r_')) rsSummary(); if (e.target.id?.startsWith('f_')) renderPlan(); if (e.target.id === 'f_date' && allGroups.length) renderGroups(); });
 fetch('/api/auth').then((r) => r.json()).then((a) => { $('logoutBtn').hidden = !a.needsPassword; }).catch(() => {});
 refresh(); setInterval(() => { if (!editor.open && !progDlg.open && !qpDlg.open) refresh(); else api('/api/state').then((s) => { S = s; }); }, 5000);
 </script>

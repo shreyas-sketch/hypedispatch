@@ -60,9 +60,11 @@ Five tabs across the top (each has its own link, so Back works):
 - **Communities:** WhatsApp lists a community twice with the same name: the community itself, and its **📢 Community announcements** group. Messages can only go to the announcements group, so the picker labels both and won't let you pick the community itself.
 - Groups whose name matches the workshop date (e.g. "11th Oct …", "11/10") are shown first, marked **Suggested**.
 
-## First time: build the 10 fact sheets
+## First time: add your programmes
 
-All 10 landing pages are already listed under **Programmes** (if you delete or rename one, it stays that way). For each one, press **Build → Read landing page**, then look over the fact sheet and fix anything wrong. You do this once per programme and it's reused every week. Rebuild it only if the landing page changes.
+**Programmes** starts empty. Press **+ Add programme** for each landing page (name, landing page link, official workshop name, host and signature), then **Build → Read landing page**, and look over the fact sheet and fix anything wrong. You do this once per programme and it's reused every week. Rebuild it only if the landing page changes.
+
+(The old built-in programmes, and the workshops that used them, were cleared once with the December 2026 update. Your WhatsApp numbers, sent messages and activity log were kept.)
 
 If a page won't load (some pages fill in content with JavaScript), open it in your browser, copy all the text, and use **Paste its text** instead.
 
@@ -71,7 +73,7 @@ Dates and times are never taken from the landing page, because those are often o
 ## Every week: add each workshop run
 
 1. **Connect a number** once → scan the QR from WhatsApp → Linked devices.
-2. **+ New workshop** → pick the programme, date (first day), **length** (1 or 2 days), start time (IST), bonus form link and Zoom link.
+2. **+ New workshop** → pick the programme, date (first day), **length** (1 or 2 days), start and end time (IST), the **setup call** if there is one, bonus form link and Zoom link.
 3. **Pick the sending number and the community** (e.g. search "4th Oct").
 4. **Save.** That's it. Messages go out automatically every day at the hype time until the workshop.
 
@@ -85,6 +87,17 @@ Each run has a **Length**. Pick **2 days** and the form asks for the **Day 1 dat
 - Facts from the landing page that state another length are left out, and any draft that mentions the wrong length is rejected and rewritten.
 - The daily hype, "tomorrow" and workshop-day messages count down to **Day 1**.
 - **Runs saved before lengths existed** get a best guess (from the programme's official name, the landing page, then what that run's earlier messages said) and show **"Length not confirmed"** under *Needs attention* until you open them and save once.
+
+## Setup call (optional)
+
+Some runs have a short **setup call** before the live event. In the form choose **Setup call before the workshop? → Yes** and enter its date, start and end time, and optionally its own link (blank = the Zoom link) and a line on what happens on it.
+
+- **Before the setup call**, the daily messages give both: the setup call's date and time, and the workshop's date and time (e.g. *7 PM to 10 PM IST* when an end time is set).
+- **The day before the setup call** and **the setup day itself**, only the setup call reminder goes out (with the setup call link). Nothing about the workshop that day.
+- **After the setup call**, only the workshop reminders: hype, "it's tomorrow" and workshop day.
+- If the setup call is the day before the workshop, that day gets the setup message instead of the "it's tomorrow" one; the Zoom link still goes out on the workshop day.
+- The setup-day message goes at the workshop-day message time, or an hour before the setup call if it starts earlier.
+- **Reschedule** moves the setup call with Day 1 (same gap), or give it a new date or time. Moving only the setup call sends an update saying the workshop itself hasn't moved.
 
 ## Reschedules
 

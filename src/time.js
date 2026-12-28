@@ -20,13 +20,23 @@ export function daysBetween(a, b) {
 //   2+ days out  -> hype
 //   1 day out    -> tomorrow  (form + zoom links)
 //   same day     -> dayof     (zoom link), if enabled
+// With a setup call before the workshop (ws.setupDate), the day before the setup call and the setup day
+// itself only get setup reminders (setuptomorrow / setupday). These win over everything else that day.
 export function phaseFor(ws, today) {
   const d = daysBetween(today, ws.date);
+  if (ws.setupDate && ws.setupDate < ws.date) {
+    const s = daysBetween(today, ws.setupDate);
+    if (s === 1) return { phase: 'setuptomorrow', daysLeft: d };
+    if (s === 0) return { phase: 'setupday', daysLeft: d };
+  }
   if (d >= 2) return { phase: 'hype', daysLeft: d };
   if (d === 1) return { phase: 'tomorrow', daysLeft: 1 };
   if (d === 0 && ws.dayOf !== false) return { phase: 'dayof', daysLeft: 0 };
   return { phase: null, daysLeft: d };
 }
+
+// "19:00" minus some minutes, never before midnight
+const minus = (hm, min) => { const [h, m] = hm.split(':').map(Number); const t = Math.max(0, h * 60 + m - min); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
 export function addDays(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -35,8 +45,15 @@ export function addDays(iso, n) {
 }
 
 export function sendTimeFor(ws, phase) {
+  if (phase === 'setupday') {
+    // like the workshop-day message, but always before the setup call starts (an hour before an early one)
+    const t = ws.dayOfTime || '10:00';
+    return ws.setupTime && ws.setupTime <= t ? minus(ws.setupTime, 60) : t;
+  }
   return phase === 'dayof' ? (ws.dayOfTime || ws.sendTime || '10:00') : (ws.sendTime || '11:00');
 }
+// When a same-day message is too late to be useful: the workshop / setup call has started
+export const startOf = (ws, phase) => (phase === 'dayof' ? ws.startTime : phase === 'setupday' ? ws.setupTime : '');
 
 export function prettyDate(iso) {
   return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-IN', {

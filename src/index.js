@@ -8,7 +8,7 @@ import { startAccount, accountStatus, listGroups, logoutAccount, sendText, resyn
 import { fetchPageText, extractFacts, composeMessage, withLinks } from './ai.js';
 import { startScheduler, RESCHEDULE_DELAY_MIN, lineup } from './scheduler.js';
 import { nowParts, phaseFor, prettyTime } from './time.js';
-import { resolve, timeLabelOf, displayName, syncWorkshopGroups, lengthOf, lengthText, lengthInfo, datesOf, snapshotOf, rescheduledTo } from './workshop.js';
+import { resolve, timeLabelOf, displayName, syncWorkshopGroups, lengthOf, lengthText, lengthInfo, datesOf, snapshotOf, rescheduledTo, forPhase, hasSetup, setupText, SETUP_PHASES } from './workshop.js';
 import { onRailway, storageIsTemporary, dataDir } from './paths.js';
 
 const app = express();
@@ -129,7 +129,7 @@ app.get('/api/state', (req, res) => {
     lineup: safe(() => lineup(), []),
     programmes: d.programmes.map((p) => ({ ...p, pageText: undefined })),
     accounts: d.accounts.map((a) => ({ ...a, ...accountStatus(a.id) })),
-    workshops: d.workshops.map((w) => ({ ...w, displayName: safe(() => displayName(w), 'Workshop'), timeLabelShown: safe(() => timeLabelOf(w), ''), daysShown: safe(() => lengthOf(w), 1), daysSource: safe(() => lengthInfo(w).source, 'default'), datesShown: safe(() => datesOf(w), [w.date]), today: safe(() => phaseFor(w, date), {}) })),
+    workshops: d.workshops.map((w) => ({ ...w, displayName: safe(() => displayName(w), 'Workshop'), timeLabelShown: safe(() => timeLabelOf(w), ''), daysShown: safe(() => lengthOf(w), 1), daysSource: safe(() => lengthInfo(w).source, 'default'), datesShown: safe(() => datesOf(w), [w.date]), setupShown: safe(() => setupText(w), ''), today: safe(() => phaseFor(w, date), {}) })),
     sends: d.sends.slice(0, 60),
     log: (d.log || []).slice(0, 200),
   });
@@ -196,22 +196,36 @@ app.post('/api/programmes/:id/facts', wrap(async (req, res) => {
 
 // ----- workshops (a dated run of a programme, sent to its communities) -----
 const FIELDS = ['name', 'programmeId', 'date', 'startTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime',
-  'account', 'groups', 'zoomLink', 'formLink', 'active', 'firstSendDate', 'days', 'moreDates'];
+  'account', 'groups', 'zoomLink', 'formLink', 'active', 'firstSendDate', 'days', 'moreDates',
+  'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'];
+// The setup call (optional): a date before day 1 and a start time; end time, link and a note are optional
+function checkSetup(next) {
+  if (!next.setupDate) { for (const k of ['setupTime', 'setupEndTime', 'setupLink', 'setupNote']) next[k] = ''; return; }
+  if (!isDate(next.setupDate)) throw new Error('Pick the setup call date');
+  if (next.setupDate >= next.date) throw new Error('The setup call must be before the workshop (Day 1)');
+  if (!next.setupTime) throw new Error('Pick the setup call start time');
+  if (next.setupEndTime && next.setupEndTime <= next.setupTime) throw new Error('The setup call must end after it starts');
+}
 // Check everything on a copy first, so a bad request can never leave a half-changed workshop behind
 function applyFields(ws, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Bad request');
   const next = { ...ws };
   for (const k of FIELDS) if (k in body) next[k] = body[k];
   const str = (k) => { if (next[k] == null) next[k] = ''; if (typeof next[k] !== 'string') throw new Error(`${k} must be text`); next[k] = next[k].trim(); };
-  ['name', 'programmeId', 'date', 'startTime', 'timeLabel', 'sendTime', 'dayOfTime', 'account', 'zoomLink', 'formLink', 'firstSendDate'].forEach(str);
+  ['name', 'programmeId', 'date', 'startTime', 'timeLabel', 'sendTime', 'dayOfTime', 'account', 'zoomLink', 'formLink', 'firstSendDate',
+    'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'].forEach(str);
   if (!isDate(next.date)) throw new Error('Pick the workshop date');
   if (!next.programmeId) throw new Error('Pick which programme (landing page) this is');
   if (next.programmeId !== ws.programmeId && !db().programmes.some((p) => p.id === next.programmeId)) throw new Error('That programme no longer exists');
   // only check the number when it's being changed, so a workshop whose number was removed can still be paused/edited
   if (next.account && next.account !== ws.account && !db().accounts.some((a) => a.id === next.account)) throw new Error('That WhatsApp number no longer exists');
-  for (const k of ['startTime', 'sendTime', 'dayOfTime']) if (next[k] && !isTime(next[k])) throw new Error(`${k === 'startTime' ? 'Start time' : 'Message time'} must look like 19:00`);
+  const TIME_NAMES = { startTime: 'Start time', endTime: 'End time', setupTime: 'Setup call start time', setupEndTime: 'Setup call end time' };
+  for (const k of ['startTime', 'endTime', 'setupTime', 'setupEndTime', 'sendTime', 'dayOfTime']) if (next[k] && !isTime(next[k])) throw new Error(`${TIME_NAMES[k] || 'Message time'} must look like 19:00`);
+  if (next.endTime && next.startTime && next.endTime <= next.startTime) throw new Error('The workshop must end after it starts');
+  if (next.setupNote.length > 300) throw new Error('Keep the setup call note under 300 characters');
+  checkSetup(next);
   if (next.firstSendDate && !isDate(next.firstSendDate)) throw new Error('"Start sending from" must be a date');
-  for (const k of ['zoomLink', 'formLink']) if (next[k] && !/^https?:\/\/\S+$/i.test(next[k])) throw new Error(`The ${k === 'zoomLink' ? 'Zoom' : 'bonus form'} link must start with https://`);
+  for (const k of ['zoomLink', 'formLink', 'setupLink']) if (next[k] && !/^https?:\/\/\S+$/i.test(next[k])) throw new Error(`The ${{ zoomLink: 'Zoom', formLink: 'bonus form', setupLink: 'setup call' }[k]} link must start with https://`);
   for (const k of ['active', 'dayOf']) if (k in body) next[k] = body[k] !== false && body[k] !== 'false';
   if ('days' in body) next.days = parseDays(body.days);
   if ('days' in body || 'moreDates' in body || 'date' in body) {
@@ -233,6 +247,7 @@ app.post('/api/workshops', wrap((req, res) => {
   res.json(ws);
 }));
 const LABELS = { date: 'workshop date', startTime: 'start time', sendTime: 'daily message time', dayOf: 'workshop-day message', dayOfTime: 'workshop-day message time',
+  endTime: 'end time', setupDate: 'setup call date', setupTime: 'setup call start', setupEndTime: 'setup call end', setupLink: 'setup call link', setupNote: 'setup call note',
   active: 'sending', firstSendDate: 'start sending from', days: 'length', moreDates: 'Day 2+ dates', formLink: 'bonus form link', zoomLink: 'Zoom link', account: 'sending number', programmeId: 'programme', name: 'name', timeLabel: 'time wording' };
 const shown = (k, v) => k === 'days' ? (v ? lengthText(v) : 'from the programme') : k === 'active' ? (v === false ? 'paused' : 'on') : k === 'dayOf' ? (v === false ? 'off' : 'on') : (v || '(blank)');
 app.put('/api/workshops/:id', wrap((req, res) => {
@@ -241,7 +256,7 @@ app.put('/api/workshops/:id', wrap((req, res) => {
   applyFields(ws, req.body);
   save();
   const changes = Object.keys(LABELS).filter((k) => k in req.body && JSON.stringify(before[k] ?? '') !== JSON.stringify(ws[k] ?? ''))
-    .map((k) => ['formLink', 'zoomLink', 'account', 'programmeId', 'name', 'timeLabel'].includes(k) ? `${LABELS[k]} changed` : k === 'moreDates' ? `${LABELS[k]} → ${(ws.moreDates || []).join(', ') || 'the following days'}` : `${LABELS[k]} ${shown(k, before[k])} → ${shown(k, ws[k])}`);
+    .map((k) => ['formLink', 'zoomLink', 'account', 'programmeId', 'name', 'timeLabel', 'setupLink', 'setupNote'].includes(k) ? `${LABELS[k]} changed` : k === 'moreDates' ? `${LABELS[k]} → ${(ws.moreDates || []).join(', ') || 'the following days'}` : `${LABELS[k]} ${shown(k, before[k])} → ${shown(k, ws[k])}`);
   const g = (x) => (x.groups || []).map((y) => y.jid).sort().join();
   if (g(before) !== g(ws)) changes.push(`groups: ${ws.groups.length} picked (${ws.groups.map((y) => y.name).join(', ') || 'none'})`);
   if (changes.length) log('info', `${displayName(ws)}: ${changes.join('; ')}`, { kind: 'change', workshopId: ws.id });
@@ -257,7 +272,10 @@ app.delete('/api/workshops/:id', wrap((req, res) => {
 // Reschedule: saved now, announced a few minutes later (so it can still be cancelled) or immediately with sendNow
 app.post('/api/workshops/:id/reschedule', wrap((req, res) => {
   const ws = findWs(req.params.id);
-  const { startTime, timeLabel, sendNow } = req.body;
+  const { startTime, endTime, timeLabel, sendNow, setupTime, setupEndTime } = req.body;
+  const setupDate = req.body.setupDate || '', noSetup = !!req.body.noSetup;
+  for (const [t, label] of [[endTime, 'end time'], [setupTime, 'setup call start time'], [setupEndTime, 'setup call end time']]) if (t && !isTime(t)) throw new Error(`The new ${label} must look like 19:00`);
+  if (setupDate && !isDate(setupDate)) throw new Error('Pick the new setup call date');
   const date = req.body.date || ws.date; // blank = same date (e.g. only the length changes)
   const days = parseDays(req.body.days);
   if (!isDate(date)) throw new Error('Pick the new date');
@@ -266,11 +284,17 @@ app.post('/api/workshops/:id/reschedule', wrap((req, res) => {
   const lengthChanges = days && days !== lengthOf(ws);
   const newDays = days || lengthOf(ws);
   const more = parseMoreDates(req.body.moreDates, date, newDays);
-  const after = rescheduledTo(ws, { date, days: newDays, moreDates: more, startTime });
-  const same = after.date === ws.date && after.days === lengthOf(ws) && after.moreDates.join() === datesOf(ws).slice(1).join() && (!startTime || startTime === ws.startTime);
-  if (same) throw new Error('Nothing changed: that is the same dates, time and length');
+  const after = rescheduledTo(ws, { date, days: newDays, moreDates: more, startTime, endTime, setupDate, setupTime, setupEndTime, noSetup });
+  if (hasSetup(after) || setupDate) {
+    if (after.setupDate >= after.date) throw new Error('The setup call must be before the workshop (Day 1)');
+    if (setupDate && setupDate < nowParts().date) throw new Error('The new setup call date is in the past');
+    if (!after.setupTime) throw new Error('Pick the setup call start time');
+  }
+  const same = after.date === ws.date && after.days === lengthOf(ws) && after.moreDates.join() === datesOf(ws).slice(1).join() && timeLabelOf(after) === timeLabelOf(ws) && setupText(after) === setupText(ws);
+  if (same) throw new Error('Nothing changed: that is the same dates, times, length and setup call');
   const sendAt = new Date(Date.now() + (sendNow ? 0 : RESCHEDULE_DELAY_MIN() * 60_000)).toISOString();
-  ws.pendingReschedule = { date, ...(lengthChanges ? { days } : {}), ...(newDays > 1 ? { moreDates: after.moreDates } : {}), startTime: startTime || '', timeLabel: timeLabel || '', sendNow: !!sendNow, enteredDate: nowParts().date, enteredAt: new Date().toISOString(), sendAt };
+  ws.pendingReschedule = { date, ...(lengthChanges ? { days } : {}), ...(newDays > 1 ? { moreDates: after.moreDates } : {}), startTime: startTime || '', endTime: endTime || '', timeLabel: timeLabel || '',
+    ...(setupDate ? { setupDate } : {}), ...(setupTime ? { setupTime } : {}), ...(setupEndTime ? { setupEndTime } : {}), ...(noSetup ? { noSetup } : {}), sendNow: !!sendNow, enteredDate: nowParts().date, enteredAt: new Date().toISOString(), sendAt };
   save();
   log('info', `${displayName(ws)}: reschedule to ${[date, ...after.moreDates].join(' + ')}${lengthChanges ? ` (${lengthText(days)})` : ''} saved, ${sendNow ? 'announcing now' : `announcing in ${RESCHEDULE_DELAY_MIN()} min`}`, { kind: 'change', workshopId: ws.id });
   res.json(ws.pendingReschedule);
@@ -291,7 +315,8 @@ app.get('/api/activity', (req, res) => {
 app.post('/api/workshops/:id/preview', wrap(async (req, res) => {
   const ws = findWs(req.params.id);
   const phase = req.body.phase || 'hype';
-  if (!['hype', 'tomorrow', 'dayof', 'reschedule'].includes(phase)) throw new Error('Unknown message type');
+  if (!['hype', 'tomorrow', 'dayof', 'reschedule', ...SETUP_PHASES].includes(phase)) throw new Error('Unknown message type');
+  if (SETUP_PHASES.includes(phase) && !hasSetup(ws)) throw new Error('This workshop has no setup call');
   let r;
   if (phase === 'reschedule') {
     const pr = ws.pendingReschedule || { ...req.body, date: req.body.date || ws.date };
@@ -299,6 +324,7 @@ app.post('/api/workshops/:id/preview', wrap(async (req, res) => {
     const days = parseDays(pr.days) || lengthOf(ws);
     r = resolve(rescheduledTo(ws, { ...pr, days, moreDates: parseMoreDates(pr.moreDates, pr.date, days) }), snapshotOf(ws));
   } else r = resolve(ws);
+  r = forPhase(r, phase, nowParts().date);
   if (!r) throw new Error("This programme's fact sheet isn't built yet");
   const out = await composeMessage(r, phase, db().history[ws.id] || []);
   res.json({ ...out, text: withLinks(out.text, r, phase) });

@@ -1,6 +1,6 @@
 // Joins a dated workshop run with its programme's fact sheet.
 import { db } from './db.js';
-import { prettyDate, prettyTime, addDays, daysBetween } from './time.js';
+import { prettyDate, prettyTime, addDays, daysBetween, nowParts } from './time.js';
 import { PRICE, lengthsIn, LENGTH_RE } from './ai.js';
 
 // Members have already paid, so price never goes into the messages: drop it from the facts Claude sees
@@ -70,7 +70,8 @@ function withoutOtherLengths(facts, n) {
   return out;
 }
 // The run as it is now (for "earlier it was ..." in a reschedule announcement)
-export const snapshotOf = (ws) => ({ programmeId: ws.programmeId, date: ws.date, days: lengthOf(ws), moreDates: datesOf(ws).slice(1), startTime: ws.startTime, timeLabel: timeLabelOf(ws) });
+export const snapshotOf = (ws) => ({ programmeId: ws.programmeId, date: ws.date, days: lengthOf(ws), moreDates: datesOf(ws).slice(1), startTime: ws.startTime, endTime: ws.endTime, timeLabel: timeLabelOf(ws),
+  setupDate: hasSetup(ws) ? ws.setupDate : undefined, setupTime: ws.setupTime, setupEndTime: ws.setupEndTime });
 
 // The run after a reschedule: new day 1, length, later days and time. If the later days weren't given,
 // they move with day 1 and keep the same gaps (e.g. "two Saturdays in a row" stays that way).
@@ -82,10 +83,22 @@ export function rescheduledTo(ws, pr) {
     more = datesOf(ws).slice(1, days).map((d) => addDays(d, shift));
   }
   while (more.length < days - 1) more.push(addDays(more[more.length - 1] || pr.date, 1));
+  const startTime = pr.startTime || ws.startTime;
+  // the end time stays unless it's changed too (or the new start is after it)
+  let endTime = pr.endTime || ws.endTime || '';
+  if (endTime && startTime && endTime <= startTime) endTime = '';
+  // The setup call: a new date if given, else it moves with day 1 (same gap), unless it has already happened
+  let setupDate = ws.setupDate;
+  if (pr.noSetup) setupDate = undefined;
+  else if (pr.setupDate) setupDate = pr.setupDate;
+  else if (setupDate && setupDate >= nowParts().date) setupDate = addDays(setupDate, daysBetween(ws.date, pr.date));
+  const setupTime = pr.setupTime || ws.setupTime;
+  let setupEndTime = pr.setupEndTime || ws.setupEndTime || '';
+  if (setupEndTime && setupTime && setupEndTime <= setupTime) setupEndTime = '';
   return {
-    ...ws, date: pr.date, days, moreDates: more,
-    startTime: pr.startTime || ws.startTime,
-    timeLabel: pr.timeLabel || (pr.startTime ? '' : ws.timeLabel), // blank = derived from startTime
+    ...ws, date: pr.date, days, moreDates: more, startTime, endTime,
+    timeLabel: pr.timeLabel || (pr.startTime || pr.endTime ? '' : ws.timeLabel), // blank = derived from the times
+    setupDate, setupTime: setupDate ? setupTime : undefined, setupEndTime: setupDate ? setupEndTime : undefined,
   };
 }
 
@@ -95,8 +108,24 @@ const datesText = (ws) => {
   return all.length === 1 ? all[0] : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
 };
 
+// "7 PM IST", or "7 PM to 10 PM IST" with an end time
+const span = (start, end) => (start ? `${prettyTime(start)}${end && end > start ? ` to ${prettyTime(end)}` : ''} IST` : '');
 export function timeLabelOf(ws) {
-  return ws.timeLabel || (ws.startTime ? `${prettyTime(ws.startTime)} IST` : '');
+  return ws.timeLabel || span(ws.startTime, ws.endTime);
+}
+
+// ----- Setup call: an optional short call some days before the workshop -----
+export const hasSetup = (ws) => !!(ws?.setupDate && ws.setupDate < ws.date);
+export const setupTimeOf = (ws) => span(ws.setupTime, ws.setupEndTime);
+export const setupText = (ws) => (hasSetup(ws) ? `${prettyDate(ws.setupDate)}${ws.setupTime ? `, ${setupTimeOf(ws)}` : ''}` : '');
+export const SETUP_PHASES = ['setuptomorrow', 'setupday'];
+// Once the setup call is over, messages are only about the workshop: drop the setup call from the facts
+export function forPhase(r, phase, today) {
+  if (!r?.factSheet?.setup_date_text) return r;
+  if (SETUP_PHASES.includes(phase) || !(r.setupDate < today)) return r;
+  const factSheet = { ...r.factSheet };
+  for (const k of ['setup_date_text', 'setup_time_text', 'setup_about', 'old_setup_text']) delete factSheet[k];
+  return { ...r, factSheet };
 }
 
 // The fact sheet Claude sees for this run: programme facts + this run's date and time.
@@ -116,6 +145,11 @@ export function resolve(ws, old = null) {
     date_text: datesText(ws), // every day of the workshop
     time_text: timeLabelOf(ws),
   };
+  if (hasSetup(ws)) {
+    factSheet.setup_date_text = prettyDate(ws.setupDate);
+    factSheet.setup_time_text = setupTimeOf(ws);
+    if (ws.setupNote?.trim()) factSheet.setup_about = ws.setupNote.trim();
+  }
   if (old) {
     const was = lengthOf(old);
     factSheet.old_date_text = datesText(old);
@@ -127,6 +161,11 @@ export function resolve(ws, old = null) {
     else if (was === n && datesText(old) !== datesText(ws)) changed.push('dates of the later days');
     if ((old.timeLabel || '') !== timeLabelOf(ws)) changed.push('time');
     if (was !== n) changed.push('length');
+    const oldSetup = setupText(old), newSetup = setupText(ws);
+    if (oldSetup !== newSetup) {
+      if (oldSetup) factSheet.old_setup_text = oldSetup;
+      if (newSetup) changed.push('setup call');
+    }
     factSheet.what_changed = changed.join(', ') || 'details';
   }
   return { ...ws, name: ws.name || prog.name, signature: prog.signature || '', factSheet };

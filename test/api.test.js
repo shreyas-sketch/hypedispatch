@@ -72,6 +72,20 @@ try {
   assert.equal((await call('GET', '/api/nope')).status, 404);
   assert.ok((await call('GET', '/api/nope')).json.error, 'unknown API routes answer in JSON');
 
+  // Setup call and end time
+  for (const b of [{ setupDate: '2027-12-01', setupTime: '18:00' }, { setupDate: '2027-12-05', setupTime: '18:00' }, { setupDate: '2027-11-28' }, { setupDate: '2027-11-28', setupTime: '18:00', setupEndTime: '17:00' },
+    { endTime: '18:00' }, { endTime: 'late' }, { setupDate: '2027-11-28', setupTime: '18:00', setupLink: 'zoom' }])
+    assert.equal((await call('PUT', '/api/workshops/ok', b)).status, 400, `setup ${JSON.stringify(b)} rejected`);
+  assert.equal((await call('POST', '/api/workshops/ok/preview', { phase: 'setupday' })).status, 400, 'no setup call: no setup preview');
+  const su = await call('PUT', '/api/workshops/ok', { endTime: '22:00', setupDate: '2027-11-28', setupTime: '18:00', setupEndTime: '19:00' });
+  assert.equal(su.status, 200, JSON.stringify(su.json));
+  const st3 = (await call('GET', '/api/state')).json.workshops.find((w) => w.id === 'ok');
+  assert.equal(st3.timeLabelShown, '7 PM to 10 PM IST'); assert.ok(st3.setupShown.includes('6 PM to 7 PM IST'), st3.setupShown);
+  const rs4 = await call('POST', '/api/workshops/ok/reschedule', { setupDate: '2027-11-29' });
+  assert.equal(rs4.status, 200, 'only the setup call moves'); await call('DELETE', '/api/workshops/ok/reschedule');
+  assert.equal((await call('POST', '/api/workshops/ok/reschedule', { setupDate: '2027-12-03' })).status, 400, 'setup after the workshop refused');
+  assert.equal((await call('PUT', '/api/workshops/ok', { setupDate: '' })).json.setupTime, '', 'no setup call: its details are cleared');
+
   // valid edits still work, including on a workshop whose number was removed
   assert.equal((await call('PUT', '/api/workshops/ok', { active: false })).status, 200);
   await call('DELETE', '/api/accounts/a1');
