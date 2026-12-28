@@ -10,7 +10,7 @@ import { dataDir } from './paths.js';
 import { nowParts, phaseFor, phasesFor, sendTimeFor, addDays, startOf } from './time.js';
 import { composeMessage, withLinks, linksFor } from './ai.js';
 import { sendText, sendPoll, sleep, isConnected, onSendRejected, describeRejection } from './wa.js';
-import { tickPolls, pollLineup } from './polls.js';
+import { tickPolls, pollLineup, isPollDay, pollFor, pollTimeOf } from './polls.js';
 import { resolve, timeLabelOf, displayName, programmeOf, lengthText, snapshotOf, rescheduledTo, forPhase, setupText } from './workshop.js';
 
 const running = new Set();
@@ -140,6 +140,14 @@ function tickSlot(ws, slot, now, date, hm, d, rrec) {
     if (!rrec.done) return; // send the announcement first
   }
 
+  // On a poll day the poll replaces the daily hype. If you skip the poll, or it isn't approved by its time,
+  // the daily hype goes out instead (so the group still hears from you that day).
+  if (slot === 'hype' && isPollDay(ws, date)) {
+    const p = pollFor(ws.id, date);
+    if (p && ['approved', 'sending', 'sent'].includes(p.status)) { why('a poll goes out instead today', 'info'); return; }
+    if (p?.status !== 'skipped' && hm < pollTimeOf(ws)) return; // waiting to see whether the poll is approved
+  }
+
   // 2. Regular daily message
   if (ws.firstSendDate && date < ws.firstSendDate) { why(`it's set to start sending from ${ws.firstSendDate} (More settings → Start sending from)`); return; }
   const phase = slot;
@@ -194,6 +202,7 @@ function lineupOne(orig, now, today, hm, d, days, out) {
       if (ws.firstSendDate && day < ws.firstSendDate) continue;
       for (const phase of phasesFor(ws, day)) {
         if (i === 0 && skipToday && phase === 'hype') continue;
+        if (phase === 'hype' && isPollDay(ws, day) && pollFor(ws.id, day)?.status !== 'skipped') continue; // the poll goes instead
         const time = sendTimeFor(ws, phase, day);
         const rec = d.sends.find((s) => s.key === `${ws.id}|${day}|${phase}`);
         if (rec?.done) continue; // already sent

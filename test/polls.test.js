@@ -47,6 +47,7 @@ save();
 const ME = '919999999999@s.whatsapp.net';
 const pollOf = (day) => (d.polls || []).find((p) => p.date === `2027-01-${day}` && p.status !== 'cancelled');
 const pollsTo = (jid) => dryRunSent.filter((m) => m.jid === jid && m.poll);
+const hypes = () => dryRunSent.filter((m) => m.jid === 'g1@g.us' && m.text).length; // daily messages to group 1
 
 // Poll days: every other day before the workshop (8, 6, 4, 2 days before)
 assert.deepEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'].filter((x) => isPollDay(ws, `2027-01-${x}`)), ['02', '04', '06', '08']);
@@ -70,12 +71,19 @@ assert.equal(d.polls.length, 1, 'written once');
 
 // Lined up: shown as waiting for your approval
 const lu = lineup(new Date('2027-01-01T12:00:00+05:30')).find((x) => x.phase === 'poll' && x.date === '2027-01-02');
-assert.equal(lu.hold, 'Waiting for your approval');
+assert.ok(lu.hold.startsWith('Waiting for your approval'), lu.hold);
 assert.equal(lu.time, '16:00');
 assert.ok(lineup(new Date('2027-01-01T12:00:00+05:30')).some((x) => x.phase === 'poll' && x.date === '2027-01-04' && x.hold.includes('day before')), 'later polls listed too');
 
-// 2. Its time comes and it is not approved: held, nothing goes to the groups, logged once
+// On a poll day the poll replaces the daily message: at 11:00 nothing goes while the poll waits for approval
+await at('02', '11:00');
+assert.equal(hypes(), 0, 'no daily message on a poll day');
+assert.ok(!lineup(new Date('2027-01-02T11:30:00+05:30')).some((x) => x.phase === 'hype' && x.date === '2027-01-02'), 'not lined up either');
+
+// 2. Its time comes and it is not approved: held, nothing goes to the groups, logged once.
+// The daily message goes instead, so the group still hears from you that day.
 await at('02', '16:00');
+assert.equal(hypes(), 1, 'daily message goes instead of the unapproved poll');
 await at('02', '16:01');
 assert.equal(pollsTo('g1@g.us').length, 0, 'held');
 assert.equal(d.log.filter((l) => l.msg.includes("poll (4 PM) was NOT sent: it hasn't been approved")).length, 1);
@@ -99,9 +107,12 @@ await at('05', '09:00');
 assert.equal(pollOf('04').status, 'expired');
 assert.equal(pollsTo('g1@g.us').length, 1);
 
-// 5. Skipped: not sent
+// 5. Skipped: not sent, and that day's daily message goes out as usual (at 11:00)
 await at('05', '10:00');
 pollOf('06').status = 'skipped'; save();
+const before6 = hypes();
+await at('06', '11:00');
+assert.equal(hypes(), before6 + 1, 'skipped poll: the daily message goes at its usual time');
 await at('06', '16:00');
 assert.equal(pollsTo('g1@g.us').length, 1);
 assert.equal(pollOf('06').status, 'skipped');
@@ -115,6 +126,15 @@ assert.equal(pollOf('08'), undefined);
 assert.equal(d.polls.find((p) => p.date === '2027-01-08').status, 'cancelled');
 await at('08', '10:00');
 assert.equal(pollOf('09').status, 'draft', 'new poll day (2 days before the new date)');
+// Approved ahead of time: that day only the poll goes out, no daily message
+pollOf('09').status = 'approved'; save();
+const before9 = hypes();
+await at('09', '11:00');
+await at('09', '16:00');
+await at('09', '16:01');
+assert.equal(hypes(), before9, 'approved poll: no daily message that day');
+assert.equal(pollOf('09').status, 'sent');
+assert.ok(d.log.some((l) => l.msg.includes('a poll goes out instead today')), 'the log says why');
 // it does not repeat the earlier polls: they are shown to Claude
 assert.ok(d.polls.length >= 4);
 

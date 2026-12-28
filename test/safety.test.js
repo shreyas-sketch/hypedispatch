@@ -11,7 +11,12 @@ process.chdir(dir);
 
 const { logoutAccount } = await import('../src/wa.js');
 const { db, save } = await import('../src/db.js');
-const { tick } = await import('../src/scheduler.js');
+const sched = await import('../src/scheduler.js');
+// These tests are about the daily messages: polls are off unless a test turns them on (polls are tested in polls.test.js)
+const { db: dbForPolls } = await import('../src/db.js');
+const polls0 = () => { for (const w of dbForPolls().workshops) if (w.polls === undefined) w.polls = false; };
+const tick = (...a) => { polls0(); return sched.tick(...a); };
+const lineup = (...a) => { polls0(); return sched.lineup(...a).filter((m) => m.phase !== 'poll'); };
 
 // 1. An account id can never reach outside data/auth
 const canary = path.join(dir, 'canary');

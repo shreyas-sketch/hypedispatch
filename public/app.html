@@ -246,7 +246,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
   <section class="card" data-tab="polls">
     <div class="row" style="margin-bottom:6px">
       <h2 style="margin:0">Polls</h2>
-      <span class="muted small">A poll goes to the groups every other day before a workshop. Each one is written the day before and sent to your WhatsApp to check. <b>Nothing goes to the groups until you approve it here.</b></span>
+      <span class="muted small">A poll goes to the groups every other day before a workshop, <b>instead of</b> that day's daily message. Each one is written the day before and sent to your WhatsApp to check. <b>Nothing goes to the groups until you approve it here.</b> Skipped, or not approved by its time? The daily message goes instead.</span>
     </div>
     <div class="row" style="margin:10px 0 16px;align-items:end">
       <label style="flex:1;min-width:220px">Your WhatsApp number for poll previews
@@ -759,6 +759,9 @@ function renderWeek() {
       const pollSent = S.sends.find((s) => s.key === `${w.id}|${d}|poll` && s.done);
       const pollOff = (S.polls || []).some((x) => x.workshopId === w.id && x.date === d && ['skipped', 'expired'].includes(x.status));
       const poll = (pollSent || (pollDaysW(w).includes(d) && !pollOff)) ? `<span class="pill poll" style="margin-top:4px">${pollSent ? '✓ ' : ''}🗳 Poll</span><div class="t">${w.pollTime || '16:00'}</div>` : '';
+      const pollSkipped = (S.polls || []).some((x) => x.workshopId === w.id && x.date === d && x.status === 'skipped');
+      if (p === 'hype' && poll && !sent) return `<td class="cell">${poll}</td>`; // the poll replaces the daily hype that day
+      if (p === 'hype' && pollSkipped && !sent) return `<td class="cell"><span class="pill hype">${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div></td>`;
       return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}${p === 'setupday' && diff(d, w.date) === 1 ? `<span class="pill tomorrow" style="margin-top:4px">${S.sends.find((s) => s.key === `${w.id}|${d}|tomorrow` && s.done) ? '✓ ' : ''}Tomorrow</span><div class="t">${tomorrowSendTime(w, d)}</div>` : ''}${poll}</td>`;
     }).join('');
     return `<tr><td class="name" tabindex="0" role="button" title="Open to edit, reschedule or preview" onclick="openEditor('${w.id}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openEditor('${w.id}')}">${esc(progById(w.programmeId)?.name || w.displayName)}<div class="small muted">${niceDate(w.date)}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}</div><div style="margin-top:4px">${warn}</div></td>${cells}</tr>`;
@@ -1109,7 +1112,7 @@ function renderPlan() {
   else if (dayBefore >= first) rows.push(['⏰', `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${fmt12(tomorrowSendTime({ sendTime: v('sendTime'), setupDate: setupOn ? sDate : '', setupTime: sTime, setupEndTime: sEnd }, dayBefore))}${links([form && 'bonus form link', zoom && 'Zoom link'])}${sDate === dayBefore ? ', after the setup call (that day gets both messages)' : ''}`]);
   if (v('polls') === 'true') {
     const pd = pollDaysW({ date, firstSendDate: first, setupDate: setupOn ? sDate : '', polls: true });
-    if (pd.length) rows.push(['🗳️', `<b>Poll</b> on ${pd.map(niceDate).join(', ')} at ${fmt12(v('pollTime') || '16:00')}. Each is written the day before and sent to your WhatsApp to check; <b>it goes to the groups only once you approve it</b> (Polls tab).`]);
+    if (pd.length) rows.push(['🗳️', `<b>Poll</b> on ${pd.map(niceDate).join(', ')} at ${fmt12(v('pollTime') || '16:00')}. Each is written the day before and sent to your WhatsApp to check; <b>it goes to the groups only once you approve it</b> (Polls tab). <b>That day the poll replaces the daily hype message</b>; if you skip the poll or don't approve it by its time, the daily message goes instead.`]);
   }
   if (v('dayOf') === 'true' && date >= today) rows.push(['🚀', `<b>"We're live today"</b> on ${niceDate(date)} at ${dayOfAt}${links([zoom && 'Zoom link'])}`]);
   const p = progById(v('programmeId'));

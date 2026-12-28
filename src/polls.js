@@ -156,6 +156,6 @@ export function pollLineup(ws, day, hm, today) {
   const time = pollTimeOf(ws);
   if (day === today && !rec && hm >= LATEST_SEND_TIME()) return null;
   return { phase: 'poll', date: day, time, pollId: p?.id || null,
-    hold: !p ? `written and sent to you to check the day before${day === today ? '' : ` (from ${prettyTime(DRAFT_TIME())})`}` : p.status === 'draft' ? 'Waiting for your approval' : '',
+    hold: !p ? `written and sent to you to check the day before${day === today ? '' : ` (from ${prettyTime(DRAFT_TIME())})`}` : p.status === 'draft' ? `Waiting for your approval (replaces today's daily message; not approved by ${prettyTime(time)} = the daily message goes instead)` : 'Replaces the daily message that day',
     due: day === today && hm >= time };
 }

@@ -37,8 +37,12 @@ process.env.GROUP_GAP_MAX_MS = '2';
 process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'hype-')));
 
 const { db, save } = await import('../src/db.js');
-const { tick, lineup: lineupAll } = await import('../src/scheduler.js');
-const lineup = (...a) => lineupAll(...a).filter((m) => m.phase !== 'poll'); // polls are tested in polls.test.js
+const sched = await import('../src/scheduler.js');
+// These tests are about the daily messages: polls are off unless a test turns them on (polls are tested in polls.test.js)
+const { db: dbForPolls } = await import('../src/db.js');
+const polls0 = () => { for (const w of dbForPolls().workshops) if (w.polls === undefined) w.polls = false; };
+const tick = (...a) => { polls0(); return sched.tick(...a); };
+const lineup = (...a) => { polls0(); return sched.lineup(...a).filter((m) => m.phase !== 'poll'); };
 const { dryRunSent } = await import('../src/wa.js');
 const wait = () => new Promise((r) => setTimeout(r, 300));
 const at = async (isoIST) => { await tick(new Date(isoIST + '+05:30')); await wait(); };
