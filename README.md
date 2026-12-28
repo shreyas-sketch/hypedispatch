@@ -116,6 +116,18 @@ To change the wait, set `RESCHEDULE_DELAY_MIN=5` in `.env` (or Railway Variables
 
 Daily messages never go out late at night: if one couldn't go out by **10 PM** (e.g. the server was down, or the workshop was added in the evening), it is skipped for that day and the Activity log says why. Change it with `LATEST_SEND_TIME=22:00`.
 
+## Polls (you approve each one)
+
+Every other day before a workshop (2, 4, 6... days before Day 1), a WhatsApp poll goes to its groups, e.g. *"What are you most excited to learn? 🔥"* with 3-4 options to tap. Polls are only on regular hype days, never on the setup call days or the last day before the workshop.
+
+1. **Set your number once:** Polls tab → *Your WhatsApp number for poll previews*, with the country code (e.g. `919876543210`).
+2. **The day before** (from 10 AM), Claude writes the poll from the fact sheet. It's sent to **your** WhatsApp from the workshop's sending number (a short note, then the poll exactly as the groups will see it) and shown on the **Polls** tab.
+3. **Check it on the Polls tab:** **✓ Approve**, edit the question or options (then *Save & approve*), **✨ Write a new one**, or **Skip this poll**.
+4. **Approved** polls go out at the poll time (**4 PM** by default) with the same safeguards as messages (one per group per day, retries, waits while the number reconnects).
+5. **Not approved = not sent.** At its time an unapproved poll is held (you can still approve it that day, until 10 PM). The next day it's marked *Not sent* in the Activity log.
+
+Turn polls off, or change their time, per workshop under **More settings**. If the workshop is rescheduled, polls follow the new dates (one already written for a day that's no longer a poll day is cancelled). To get the dashboard link in the WhatsApp note, set `PUBLIC_URL` (Railway sets its own domain automatically). Change when polls are written with `POLL_DRAFT_TIME=10:00`.
+
 ## Pages
 
 - `/`: public landing page explaining what Hype Dispatch does, with screenshots of the dashboard
@@ -124,6 +136,9 @@ Daily messages never go out late at night: if one couldn't go out by **10 PM** (
 - `/privacy`: what data is stored and sent
 
 ## How the messages build up
+
+Messages and polls are written by **Claude Sonnet 5.6** (set `MSG_MODEL` to use another model).
+
 
 The daily messages are written as a **build-up**, like announcements a community manager drafts by hand:
 - Each one opens with a short bold **headline** for that day's angle (e.g. 🚨 *SNEAK PEEK*, 🎤 *MEET YOUR HOST*).

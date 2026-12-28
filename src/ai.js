@@ -1,4 +1,4 @@
-// Landing page -> fact sheet (Sonnet) -> daily message (Haiku) -> validator -> fallback.
+// Landing page -> fact sheet (Sonnet) -> daily message or poll (Sonnet 5.6) -> validator -> fallback.
 import Anthropic from '@anthropic-ai/sdk';
 import * as cheerio from 'cheerio';
 import { prettyDate, daysBetween } from './time.js';
@@ -197,7 +197,8 @@ function rescheduleExtra(f = {}) {
     : `\nIMPORTANT: the LENGTH also changed: it is now ${f.length_text} instead of ${f.old_length_text}. Say this clearly in the first two lines, together with the new date.`;
 }
 
-export async function draftMessage(ws, phase, previous = [], feedback = '', today = '') {
+// One call to the message model (daily messages and polls)
+async function askMsgModel(system, content) {
   const thinks = THINKS(MSG_MODEL);
   const create = thinks ? (body) => ai().beta.messages.create(body) : (body) => ai().messages.create(body);
   const res = await create({
@@ -209,21 +210,23 @@ export async function draftMessage(ws, phase, previous = [], feedback = '', toda
         ...(/sonnet-5|opus-5|fable/i.test(MSG_MODEL) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       }
       : { max_tokens: 4000, ...(/haiku/i.test(MSG_MODEL) ? { temperature: 1 } : {}) }), // older models
-    system: MSG_SYSTEM,
-    messages: [{
-      role: 'user',
-      content: [
-        `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
-        `The workshop date and time are ONLY what the fact sheet's date_text and time_text say.`,
-        `TASK:\n${PHASE_BRIEF[phase].replace('[SETUP_ABOUT]', ws.factSheet?.setup_about ? 'What happens on it: see setup_about.' : 'Never invent what happens on it beyond that.')}${phase === 'reschedule' ? rescheduleExtra(ws.factSheet) : ''}`,
-        buildBrief(ws, phase, today, previous),
-        linkBrief(ws, phase),
-        previous.length ? `PREVIOUS MESSAGES (do not repeat these):\n${previous.slice(-6).map((m, i) => `${i + 1}. ${m}`).join('\n\n')}\n(Any date in these may be outdated. Never copy dates from them.)` : '',
-        feedback ? `Your last draft was rejected: ${feedback}. Fix that.` : '',
-      ].filter(Boolean).join('\n\n'),
-    }],
+    system,
+    messages: [{ role: 'user', content }],
   });
-  return toWhatsApp(textOf(res).replace(/^["']|["']$/g, '').trim());
+  return textOf(res);
+}
+
+export async function draftMessage(ws, phase, previous = [], feedback = '', today = '') {
+  const text = await askMsgModel(MSG_SYSTEM, [
+    `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
+    `The workshop date and time are ONLY what the fact sheet's date_text and time_text say.`,
+    `TASK:\n${PHASE_BRIEF[phase].replace('[SETUP_ABOUT]', ws.factSheet?.setup_about ? 'What happens on it: see setup_about.' : 'Never invent what happens on it beyond that.')}${phase === 'reschedule' ? rescheduleExtra(ws.factSheet) : ''}`,
+    buildBrief(ws, phase, today, previous),
+    linkBrief(ws, phase),
+    previous.length ? `PREVIOUS MESSAGES (do not repeat these):\n${previous.slice(-6).map((m, i) => `${i + 1}. ${m}`).join('\n\n')}\n(Any date in these may be outdated. Never copy dates from them.)` : '',
+    feedback ? `Your last draft was rejected: ${feedback}. Fix that.` : '',
+  ].filter(Boolean).join('\n\n'));
+  return toWhatsApp(text.replace(/^["']|["']$/g, '').trim());
 }
 
 // Turn stray markdown into WhatsApp formatting: **bold** -> *bold*, no # headings, [text](url) -> text
@@ -409,4 +412,81 @@ export async function composeMessage(ws, phase, previous, today = '') {
     }
   }
   return { text: fallback(ws, phase), source: 'fallback', error: `AI drafts failed checks: ${feedback}` };
+}
+
+// ---------- Polls ----------
+// A WhatsApp poll for the community: one question, 3-4 short options, members tap one.
+// Drafted a day ahead, previewed to you, and sent only once you approve it.
+const POLL_SYSTEM = `You write WhatsApp polls for the community of a live online workshop.
+Everyone in the group has ALREADY joined the workshop (they paid to be there). The poll gets them talking, gets them excited, and makes them feel the workshop is built around them.
+Rules:
+- Use ONLY the fact sheet. Never invent topics, results, numbers or claims.
+- The question: one short, friendly line (under 100 characters) about THEM: what they're most excited to learn, their biggest struggle with the topic, where they are today, what they want to walk away with. One emoji at most.
+- 3 or 4 options, each under 40 characters, clearly different from each other. Each may start with one emoji.
+- No dates, times, days, prices, money, links or hashtags. No asterisks or other formatting (polls show plain text).
+- Never ask them to register, sign up, buy or share.
+- Reply with JSON only: {"question": "...", "options": ["...", "..."]}`;
+
+export function validatePoll(p, ws) {
+  const issues = [];
+  if (!p || typeof p.question !== 'string' || !Array.isArray(p.options)) return ['reply was not {"question", "options"}'];
+  const all = [p.question, ...p.options].join('\n');
+  if (!p.question.trim() || p.question.length > 140) issues.push('keep the question under 100 characters');
+  if (p.options.length < 2 || p.options.length > 5) issues.push('give 3 or 4 options');
+  if (p.options.some((o) => typeof o !== 'string' || !o.trim() || o.length > 60)) issues.push('keep each option under 40 characters');
+  if (new Set(p.options.map((o) => String(o).trim().toLowerCase())).size !== p.options.length) issues.push('the options must all be different');
+  if (/https?:\/\/|www\.|\.com\b/i.test(all)) issues.push('no links');
+  if (mentionsPrice(all)) issues.push('never mention money or price');
+  if (SELLING.test(all)) issues.push('they have already joined: never ask them to register or buy');
+  if (/\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s\d{1,2}\b|\b\d{1,2}\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(all)) issues.push('no dates or times');
+  const n = Number(String(ws.factSheet?.length_text || '').split(' ')[0]);
+  const wrong = n ? lengthsIn(all).find((k) => k !== n) : undefined;
+  if (wrong) issues.push(`it says ${wrong} days, but this workshop is ${ws.factSheet.length_text}`);
+  return issues;
+}
+
+const clean = (s) => String(s || '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+export const cleanPoll = (p) => ({ question: clean(p.question).slice(0, 255), options: p.options.map((o) => clean(o).slice(0, 100)) });
+
+export async function draftPoll(ws, previousPolls = [], feedback = '') {
+  const raw = await askMsgModel(POLL_SYSTEM, [
+    `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
+    previousPolls.length ? `POLLS ALREADY SENT TO THIS GROUP (ask something different):\n${previousPolls.slice(-6).map((p, i) => `${i + 1}. ${p.question} [${p.options.join(' / ')}]`).join('\n')}` : '',
+    feedback ? `Your last poll was rejected: ${feedback}. Fix that.` : '',
+    'Write the poll now. JSON only.',
+  ].filter(Boolean).join('\n\n'));
+  const json = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try { return JSON.parse(json.slice(json.indexOf('{'), json.lastIndexOf('}') + 1)); } catch { return null; }
+}
+
+// Safe polls built only from the fact sheet, for when Claude can't write one
+export function fallbackPoll(ws, n = 0) {
+  const f = ws.factSheet || {};
+  const short = (list) => (list || []).map(clean).filter((x) => x && x.length <= 40);
+  const learn = short(f.what_youll_learn), outcomes = short(f.outcomes);
+  const polls = [
+    learn.length >= 3 && { question: `What are you most excited to learn in ${clean(f.title) || 'the workshop'}? 🔥`, options: learn.slice(0, 4) },
+    outcomes.length >= 3 && { question: 'Which result do you want most from the workshop? 🎯', options: outcomes.slice(0, 4) },
+    { question: 'Where are you starting from? 👀', options: ['🌱 Completely new to this', '🚶 Tried a bit on my own', '🏃 Doing it, want to level up'] },
+    { question: 'How are you joining the live session? 💻', options: ['💻 Laptop, notebook ready', '📱 On my phone', '🎧 Wherever I am, but live!'] },
+    { question: 'How excited are you for the workshop? 🚀', options: ['🔥 Can\'t wait!', '🙂 Looking forward to it', '🤔 Curious to see what it\'s about'] },
+  ].filter(Boolean);
+  return cleanPoll(polls[n % polls.length]);
+}
+
+// Up to 3 attempts, then a safe poll
+export async function composePoll(ws, previousPolls = []) {
+  let feedback = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const p = await draftPoll(ws, previousPolls, feedback);
+      const issues = validatePoll(p, ws);
+      if (!issues.length) return { ...cleanPoll(p), source: 'ai', attempts: attempt };
+      feedback = issues.join('; ');
+    } catch (e) {
+      feedback = '';
+      if (attempt === 3) return { ...fallbackPoll(ws, previousPolls.length), source: 'fallback', error: e.message };
+    }
+  }
+  return { ...fallbackPoll(ws, previousPolls.length), source: 'fallback', error: `AI polls failed checks: ${feedback}` };
 }

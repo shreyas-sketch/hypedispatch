@@ -37,6 +37,14 @@ main{max-width:1180px;margin:0 auto;padding:24px 28px 80px;display:grid;gap:20px
 .pill.reschedule{background:var(--warn-soft);color:var(--warn)}
 .pill.hype{background:var(--hype-soft);color:var(--hype)}.pill.tomorrow{background:var(--tmr-soft);color:var(--tmr)}.pill.dayof{background:var(--day-soft);color:var(--day)}
 .pill.setuptomorrow,.pill.setupday{background:var(--chip,#eef2f7);color:var(--ink,#334)}
+.pill.poll{background:#f1e8ff;color:#6d28d9}
+.pcard{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.pcard.draft{border-color:var(--warn)}.pcard.approved{border-color:var(--ok)}.pcard.skipped{opacity:.65}
+.pcard .opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.pcard .opts input{width:100%}
+.pcard .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pcard .phone{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px}
+.pcard .phone .o{border:1px solid var(--line);border-radius:99px;padding:5px 12px;margin-top:6px;background:var(--card)}
 button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:10px;cursor:pointer}
 button:hover{border-color:var(--muted)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -124,7 +132,7 @@ main>*,.cols>*{min-width:0} /* let wide tables scroll inside their card instead 
 header .pill{white-space:nowrap}
 @media (max-width:1240px){.tabs .long{display:none}.tabs .short{display:inline}}
 body[data-view="workshops"] [data-tab~="workshops"],body[data-view="schedule"] [data-tab~="schedule"],body[data-view="programmes"] [data-tab~="programmes"],
-body[data-view="numbers"] [data-tab~="numbers"],body[data-view="history"] [data-tab~="history"]{display:block}
+body[data-view="numbers"] [data-tab~="numbers"],body[data-view="history"] [data-tab~="history"],body[data-view="polls"] [data-tab~="polls"]{display:block}
 body[data-view="history"] .cols[data-tab~="history"]{display:grid}
 .setup ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .setup li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
@@ -171,6 +179,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
   <nav class="tabs" aria-label="Sections">
     <a href="#workshops" data-go="workshops">Workshops <span class="pill bad" id="tabWs" hidden></span></a>
     <a href="#schedule" data-go="schedule">Schedule</a>
+    <a href="#polls" data-go="polls">Polls <span class="pill warn" id="tabPolls" hidden></span></a>
     <a href="#programmes" data-go="programmes">Programmes <span class="pill" id="tabProg"></span></a>
     <a href="#numbers" data-go="numbers"><span class="long">WhatsApp numbers</span><span class="short">Numbers</span> <span class="pill" id="tabNum"></span></a>
     <a href="#history" data-go="history"><span class="long">Activity log</span><span class="short">Activity</span> <span class="pill" id="tabHist" hidden></span></a>
@@ -211,7 +220,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
   <section class="card" data-tab="schedule">
     <div class="row" style="margin-bottom:10px">
       <h2 style="margin:0">Lined up next</h2>
-      <span class="muted small">Messages that will go out automatically. Nothing needs approving; open a workshop to change or pause it.</span>
+      <span class="muted small">Messages go out automatically; open a workshop to change or pause it. Polls go out only once you approve them (Polls tab).</span>
     </div>
     <div id="lineup"></div>
   </section>
@@ -229,8 +238,24 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
       <span><span class="pill tomorrow">Tomorrow</span> + bonus form & Zoom link</span>
       <span><span class="pill dayof">Live today</span> + Zoom link</span>
       <span><span class="pill setuptomorrow">Setup</span> only the setup call, the day before it and on the day</span>
+      <span><span class="pill poll">Poll</span> every other day, only once you approve it</span>
       <span><span class="pill reschedule">Rescheduled</span> + bonus form, sent <span class="rsDelay">5</span> min after you save</span>
     </div>
+  </section>
+
+  <section class="card" data-tab="polls">
+    <div class="row" style="margin-bottom:6px">
+      <h2 style="margin:0">Polls</h2>
+      <span class="muted small">A poll goes to the groups every other day before a workshop. Each one is written the day before and sent to your WhatsApp to check. <b>Nothing goes to the groups until you approve it here.</b></span>
+    </div>
+    <div class="row" style="margin:10px 0 16px;align-items:end">
+      <label style="flex:1;min-width:220px">Your WhatsApp number for poll previews
+        <input id="pollTo" inputmode="numeric" placeholder="e.g. 919876543210 (with country code)">
+        <span class="help" id="pollToHelp">Polls to check are sent here from the workshop's sending number.</span></label>
+      <button onclick="busy(this, savePollTo)">Save number</button>
+    </div>
+    <div id="pollList"></div>
+    <details class="more" style="margin-top:8px"><summary>Earlier polls</summary><div id="pollPast" style="margin-top:10px"></div></details>
   </section>
 
   <section class="card" data-tab="programmes">
@@ -375,7 +400,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
       <h4><span class="step">4</span>What will be sent</h4>
       <div id="plan" class="plan"></div>
       <details class="more" id="moreSettings">
-        <summary>More settings (optional): message times, start date, pause</summary>
+        <summary>More settings (optional): message times, polls, start date, pause</summary>
         <div class="form" style="margin-top:12px">
           <label class="span2">Send the daily message at
             <input id="f_sendTime" type="time">
@@ -387,6 +412,11 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
             <select id="f_dayOf"><option value="true">Yes</option><option value="false">No</option></select></label>
           <label class="span2">Workshop-day message at
             <input id="f_dayOfTime" type="time"></label>
+          <label class="span2">Polls
+            <select id="f_polls"><option value="true">Every other day (you approve each one)</option><option value="false">Off</option></select></label>
+          <label class="span2">Send polls at
+            <input id="f_pollTime" type="time">
+            <span class="help">Written and sent to you to check the day before.</span></label>
           <label class="span2">Write the time in messages as
             <input id="f_timeLabel" placeholder="Leave blank for e.g. 7 PM IST">
             <span class="help">Only if you want something different, e.g. "7:30 PM sharp".</span></label>
@@ -477,7 +507,7 @@ const titleForLength = (title, n) => String(title || '').replace(LEN_RE, (m) => 
 const lenText = (n) => (n === 1 ? '1 day' : `${n} days`);
 
 // ---------- navigation (tabs follow the URL hash, so Back works) ----------
-const VIEWS = ['workshops', 'schedule', 'programmes', 'numbers', 'history'];
+const VIEWS = ['workshops', 'schedule', 'polls', 'programmes', 'numbers', 'history'];
 function go(view) { if (location.hash !== '#' + view) location.hash = view; else showView(); }
 function showView() {
   const h = location.hash.slice(1);
@@ -588,7 +618,7 @@ function dupWorkshop(id) {
   let date = addDays(src.date, 7);
   while (date < S.now.date || taken.has(date)) date = addDays(date, 7);
   const copy = {};
-  for (const k of ['programmeId', 'days', 'startTime', 'endTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'formLink', 'zoomLink', 'account', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote']) copy[k] = src[k];
+  for (const k of ['programmeId', 'days', 'startTime', 'endTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'formLink', 'zoomLink', 'account', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote', 'polls', 'pollTime']) copy[k] = src[k];
   const shift = diff(src.date, date); // later days keep the same gap after day 1
   copy.moreDates = (src.datesShown || []).slice(1).map((d) => addDays(d, shift));
   copy.days = src.days || src.daysShown;
@@ -608,6 +638,9 @@ function renderAttention() {
   for (const w of S.workshops.filter((x) => !isPast(x) && x.daysSource && x.daysSource !== 'set')) {
     items.push(`<div class="item"><b>${esc(w.displayName)}</b><span class="pill warn">Length not confirmed: ${lenText(w.daysShown)}?</span><span class="small muted">guessed from ${SRC[w.daysSource] || 'the programme'}</span><span class="grow"></span><button class="small" onclick="openEditor('${w.id}')">Confirm length →</button></div>`);
   }
+  for (const p of (S.polls || []).filter((x) => x.status === 'draft' && x.date >= S.now.date && x.date <= addDays(S.now.date, 1))) {
+    items.push(`<div class="item"><b>${esc(p.workshop)}</b><span class="pill warn">✋ Poll for ${p.date === S.now.date ? 'today' : 'tomorrow'} needs your approval</span><span class="grow"></span><button class="small" onclick="go('polls')">Check it →</button></div>`);
+  }
   for (const m of S.lineup.filter((x) => x.retry)) items.push(`<div class="item"><b>${esc(m.workshop)}</b><span class="small" style="color:var(--warn)">⏳ ${esc(m.retry)}</span><span class="grow"></span><button class="small" onclick="go('history')">See activity →</button></div>`);
   $('attention').hidden = !items.length;
   $('attention').innerHTML = `<h2>⚠️ ${items.length} thing${items.length > 1 ? 's' : ''} need${items.length > 1 ? '' : 's'} attention</h2>${items.join('')}`;
@@ -619,7 +652,7 @@ function renderToday() {
   const todayItems = S.lineup.filter((m) => m.date === S.now.date);
   const sent = S.sends.filter((x) => x.date === S.now.date && x.done);
   const rows = [];
-  for (const m of todayItems) rows.push(`<div class="td"><div class="when">${m.due && !m.blocked ? 'Now' : fmt12(m.time)}</div><span class="pill ${m.phase}">${PHASE_LABEL[m.phase]}</span><span class="grow">${esc(m.workshop)} <span class="small muted">· ${m.groups} group${m.groups === 1 ? '' : 's'}</span></span>${m.blocked ? `<span class="pill bad">Won't send: ${esc(m.blocked)}</span>` : m.retry ? `<span class="small" style="color:var(--warn)">⏳ retrying</span>` : ''}<button class="small" onclick="quickPreview('${m.workshopId}','${m.phase}')">Preview</button></div>`);
+  for (const m of todayItems) rows.push(`<div class="td"><div class="when">${m.due && !m.blocked ? 'Now' : fmt12(m.time)}</div><span class="pill ${m.phase}">${PHASE_LABEL[m.phase]}</span><span class="grow">${esc(m.workshop)} <span class="small muted">· ${m.groups} group${m.groups === 1 ? '' : 's'}</span></span>${m.blocked ? `<span class="pill bad">Won't send: ${esc(m.blocked)}</span>` : m.retry ? `<span class="small" style="color:var(--warn)">⏳ retrying</span>` : m.phase === 'poll' && m.hold ? `<span class="pill warn">✋ ${m.pollId ? 'Needs your approval' : 'Not written yet'}</span>` : ''}${previewBtn(m)}</div>`);
   for (const x of sent) {
     const r = Object.values(x.results || {}), ok = r.filter((y) => y.ok).length;
     const at = r.map((y) => y.at).filter(Boolean).sort()[0];
@@ -641,19 +674,33 @@ function renderTabs() {
   $('tabHist').hidden = !todayNotSent;
   $('tabHist').textContent = `${todayNotSent} today`;
   $('tabHist').className = 'pill bad';
+  const waiting = (S.polls || []).filter((p) => p.status === 'draft' && p.date >= S.now.date).length;
+  $('tabPolls').hidden = !waiting;
+  $('tabPolls').textContent = `${waiting} to check`;
   $('progSummary').textContent = `${ready} of ${S.programmes.length} fact sheets ready. Build each once from its landing page, reuse it every week.`;
 }
 
 // ---------- main view ----------
-const PHASE_LABEL = { hype: 'Hype', tomorrow: 'Tomorrow', dayof: 'Live today', setuptomorrow: 'Setup tomorrow', setupday: 'Setup today', reschedule: 'Rescheduled' };
+const PHASE_LABEL = { hype: 'Hype', tomorrow: 'Tomorrow', dayof: 'Live today', setuptomorrow: 'Setup tomorrow', setupday: 'Setup today', reschedule: 'Rescheduled', poll: '🗳 Poll' };
 function addDays(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function diff(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
 function phaseOn(w, day) { const d = diff(day, w.date);
   if (hasSetupW(w) && !(w.firstSendDate && day < w.firstSendDate)) { const s = diff(day, w.setupDate); if (s === 1) return 'setuptomorrow'; if (s === 0) return 'setupday'; } if (d < 0 && datesOfW(w).includes(day)) return 'event'; if (w.firstSendDate && day < w.firstSendDate && day !== w.date) return null; return d >= 2 ? 'hype' : d === 1 ? 'tomorrow' : d === 0 ? (w.dayOf !== false ? 'dayof' : 'event') : null; }
 
-const PHASE_TEXT = { hype: 'Daily hype', tomorrow: '"It\'s tomorrow" reminder', dayof: '"We\'re live today"', setuptomorrow: '"Setup call tomorrow" reminder', setupday: '"Setup call today"', reschedule: 'Date change announcement' };
+const PHASE_TEXT = { hype: 'Daily hype', tomorrow: '"It\'s tomorrow" reminder', dayof: '"We\'re live today"', setuptomorrow: '"Setup call tomorrow" reminder', setupday: '"Setup call today"', reschedule: 'Date change announcement', poll: 'Poll' };
 const LINK_TEXT = (l) => l.length ? '+ ' + l.map((k) => (k === 'form' ? 'bonus form' : k)).join(' & ') : 'no links';
 const hasSetupW = (w) => !!(w.setupDate && w.setupDate < w.date);
+// Poll days, same rule as the server: every other day before the workshop, on regular hype days only
+function pollDaysW(w) {
+  if (w.polls === false || !w.date) return [];
+  const out = [];
+  for (let d = addDays(w.date, -2); d >= S.now.date && d >= (w.firstSendDate || ''); d = addDays(d, -2)) {
+    if (w.setupDate && w.setupDate < w.date && (d === w.setupDate || d === addDays(w.setupDate, -1))) continue;
+    out.unshift(d);
+  }
+  return out;
+}
+const previewBtn = (m) => m.phase === 'poll' ? `<button class="small" onclick="go('polls')">${m.pollId ? 'Check poll' : 'Polls'}</button>` : `<button class="small" onclick="quickPreview('${m.workshopId}','${m.phase}')">Preview</button>`;
 let showAllLineup = false;
 function renderLineup() {
   const items = S.lineup;
@@ -665,10 +712,10 @@ function renderLineup() {
       <div class="when">${dayLabel(m.date)}<div class="small muted">${m.due && !m.blocked ? 'sending now' : fmt12(m.time)}</div></div>
       <span class="pill ${m.phase}">${PHASE_LABEL[m.phase]}</span>
       <div class="grow"><div style="font-weight:600">${esc(m.workshop)}</div>
-        <div class="small muted">${PHASE_TEXT[m.phase]}${m.newDate ? ' → ' + niceDate(m.newDate) : ''} · ${LINK_TEXT(m.links)} · ${m.groups} group${m.groups === 1 ? '' : 's'}</div>
-        ${m.retry ? `<div class="small" style="color:var(--warn)">⏳ ${esc(m.retry)}</div>` : ''}</div>
+        <div class="small muted">${PHASE_TEXT[m.phase]}${m.newDate ? ' → ' + niceDate(m.newDate) : ''}${m.phase === 'poll' ? '' : ' · ' + LINK_TEXT(m.links)} · ${m.groups} group${m.groups === 1 ? '' : 's'}</div>
+        ${m.retry ? `<div class="small" style="color:var(--warn)">⏳ ${esc(m.retry)}</div>` : ''}${m.hold ? `<div class="small" style="color:${m.pollId ? 'var(--warn)' : 'var(--muted)'}">${m.pollId ? '✋ ' : ''}${esc(m.hold)}</div>` : ''}</div>
       ${m.blocked ? `<button class="pill bad" onclick="${m.blocked.includes('not connected') ? "go('numbers')" : `openEditor('${m.workshopId}'${m.blocked === 'No groups picked' || m.blocked === 'No sending number picked' ? ",'groups'" : ''})`}" title="Open to fix">Won't send: ${esc(m.blocked)} →</button>` : ''}
-      <button class="small" onclick="quickPreview('${m.workshopId}','${m.phase}')">Preview</button>
+      ${previewBtn(m)}
     </div>`).join('') + (items.length > 6 ? `<div style="margin-top:8px"><button class="ghost small" onclick="showAllLineup=!showAllLineup;renderLineup()">${showAllLineup ? 'Show less' : `Show all ${items.length}`}</button></div>` : '');
 }
 
@@ -709,11 +756,84 @@ function renderWeek() {
       if (p === 'event') return `<td class="cell"><div class="star">★ ${datesOfW(w).length > 1 ? `Day ${datesOfW(w).indexOf(d) + 1}` : 'Workshop'}</div></td>`;
       const t = p === 'dayof' ? w.dayOfTime : p === 'setupday' ? setupSendTime(w) : w.sendTime;
       const sent = S.sends.find((s) => s.key === `${w.id}|${d}|${p}` && s.done);
-      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}${p === 'setupday' && diff(d, w.date) === 1 ? `<span class="pill tomorrow" style="margin-top:4px">${S.sends.find((s) => s.key === `${w.id}|${d}|tomorrow` && s.done) ? '✓ ' : ''}Tomorrow</span><div class="t">${tomorrowSendTime(w, d)}</div>` : ''}</td>`;
+      const pollSent = S.sends.find((s) => s.key === `${w.id}|${d}|poll` && s.done);
+      const pollOff = (S.polls || []).some((x) => x.workshopId === w.id && x.date === d && ['skipped', 'expired'].includes(x.status));
+      const poll = (pollSent || (pollDaysW(w).includes(d) && !pollOff)) ? `<span class="pill poll" style="margin-top:4px">${pollSent ? '✓ ' : ''}🗳 Poll</span><div class="t">${w.pollTime || '16:00'}</div>` : '';
+      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}${p === 'setupday' && diff(d, w.date) === 1 ? `<span class="pill tomorrow" style="margin-top:4px">${S.sends.find((s) => s.key === `${w.id}|${d}|tomorrow` && s.done) ? '✓ ' : ''}Tomorrow</span><div class="t">${tomorrowSendTime(w, d)}</div>` : ''}${poll}</td>`;
     }).join('');
     return `<tr><td class="name" tabindex="0" role="button" title="Open to edit, reschedule or preview" onclick="openEditor('${w.id}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openEditor('${w.id}')}">${esc(progById(w.programmeId)?.name || w.displayName)}<div class="small muted">${niceDate(w.date)}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}</div><div style="margin-top:4px">${warn}</div></td>${cells}</tr>`;
   }).join('');
   $('week').innerHTML = `<table><thead><tr><th>Workshop</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ---------- polls ----------
+const POLL_STATUS = { draft: ['warn', '✋ Waiting for your approval'], approved: ['ok', '✓ Approved, goes out on time'], skipped: ['', 'Skipped, will not be sent'],
+  sending: ['ok', 'Sending…'], sent: ['ok', '✓ Sent'], expired: ['bad', 'Not sent (never approved)'], cancelled: ['', 'Cancelled'] };
+let pollEdits = {}; // unsaved edits, kept while the page refreshes
+function renderPolls() {
+  if (document.activeElement?.closest?.('#pollList')) return; // don't wipe what you're typing
+  const to = $('pollTo');
+  if (document.activeElement !== to) to.value = S.settings?.pollPreviewTo ? '+' + S.settings.pollPreviewTo : '';
+  $('pollToHelp').innerHTML = S.settings?.pollPreviewTo ? 'Polls to check are sent here from the workshop\'s sending number.' : '<span style="color:var(--warn)">Not set: polls still wait here for your approval, but you won\'t get them on WhatsApp.</span>';
+  const wsOf = (p) => S.workshops.find((w) => w.id === p.workshopId);
+  const open = (S.polls || []).filter((p) => ['draft', 'approved', 'skipped', 'sending'].includes(p.status) && p.date >= S.now.date).sort((a, b) => a.date.localeCompare(b.date));
+  const notYet = S.lineup.filter((m) => m.phase === 'poll' && !m.pollId);
+  const day = (d) => d === S.now.date ? 'Today' : d === addDays(S.now.date, 1) ? 'Tomorrow' : niceDate(d);
+  const cards = open.map((p) => {
+    const w = wsOf(p), [cls, label] = POLL_STATUS[p.status];
+    const e = pollEdits[p.id] || { question: p.question, options: p.options.join('\n') };
+    const changed = e.question !== p.question || e.options !== p.options.join('\n');
+    const locked = p.status === 'sending';
+    const preview = p.previewedAt ? `Sent to your WhatsApp ${niceDate(new Date(p.previewedAt).toLocaleDateString('en-CA', { timeZone: S.tz }))}, ${fmt12(new Date(p.previewedAt).toLocaleTimeString('en-GB', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' }))}`
+      : p.previewError ? `<span style="color:var(--bad)">Couldn't send it to your WhatsApp: ${esc(p.previewError)}</span>` : S.settings?.pollPreviewTo ? 'Not sent to your WhatsApp yet' : '';
+    return `<div class="pcard ${p.status}" data-id="${p.id}">
+      <div class="row"><b>${day(p.date)} · ${fmt12(w?.pollTime || '16:00')}</b><span class="muted small">${esc(p.workshop)} · ${w?.groups?.length || 0} group${w?.groups?.length === 1 ? '' : 's'}</span><span class="grow"></span><span class="pill ${cls}">${label}</span></div>
+      ${locked ? `<div class="phone" style="margin-top:8px"><b>${esc(p.question)}</b>${p.options.map((o) => `<div class="o">${esc(o)}</div>`).join('')}</div>` : `
+      <label style="margin-top:10px;display:block">Question<input class="pq" value="${esc(e.question)}" maxlength="255" oninput="pollEdit('${p.id}')"></label>
+      <label style="display:block;margin-top:8px">Options <span class="muted" style="font-weight:400">(one per line, 2 to 12)</span><textarea class="po plain" rows="${Math.max(3, p.options.length)}" oninput="pollEdit('${p.id}')">${esc(e.options)}</textarea></label>
+      <div class="small muted" style="margin-top:6px">${p.source === 'fallback' ? `Safe template (Claude couldn't write one: ${esc(p.note || '')}). ` : p.source === 'you' ? 'Edited by you. ' : 'Written by Claude. '}${preview}</div>
+      <div class="acts">
+        ${p.status === 'skipped' ? `<button onclick="busy(this, () => pollAct('${p.id}','restore'))">Bring it back</button>`
+          : changed ? `<button class="primary" onclick="busy(this, () => savePoll('${p.id}', true))">Save &amp; approve</button><button onclick="busy(this, () => savePoll('${p.id}', false))">Save, approve later</button><button class="ghost" onclick="delete pollEdits['${p.id}'];renderPolls()">Undo changes</button>`
+          : p.status === 'approved' ? `<button onclick="busy(this, () => pollAct('${p.id}','unapprove'))">Put on hold</button>`
+          : `<button class="primary" onclick="busy(this, () => pollAct('${p.id}','approve'))">✓ Approve</button>`}
+        ${p.status !== 'skipped' && !changed ? `<button onclick="if(confirm('Write a new poll instead of this one?')) busy(this, () => pollAct('${p.id}','redraft'))">✨ Write a new one</button>
+        <button onclick="busy(this, () => pollAct('${p.id}','preview'))">Send to my WhatsApp</button>
+        <button class="ghost danger" onclick="busy(this, () => pollAct('${p.id}','skip'))">Skip this poll</button>` : ''}
+      </div>`}
+    </div>`;
+  });
+  for (const m of notYet) cards.push(`<div class="pcard" style="opacity:.75"><div class="row"><b>${day(m.date)} · ${fmt12(m.time)}</b><span class="muted small">${esc(m.workshop)} · ${m.groups} group${m.groups === 1 ? '' : 's'}</span><span class="grow"></span><span class="pill">Not written yet</span></div><div class="small muted" style="margin-top:6px">Written and sent to you to check ${m.date === S.now.date ? 'shortly' : `on ${day(addDays(m.date, -1))} from 10 AM`}.</div></div>`);
+  $('pollList').innerHTML = cards.length ? cards.join('') : `<div class="empty">No polls coming up. They're planned every other day before each workshop (turn them on or off under a workshop's More settings).</div>`;
+  const past = (S.polls || []).filter((p) => !open.includes(p)).slice(0, 30);
+  $('pollPast').innerHTML = past.length ? past.map((p) => { const [cls, label] = POLL_STATUS[p.status] || ['', p.status]; return `<div class="td"><div class="when">${niceDate(p.date)}</div><span class="grow">${esc(p.question)} <span class="small muted">· ${esc(p.workshop)}</span></span><span class="pill ${cls}">${p.status === 'skipped' ? 'Skipped' : label}</span></div>`; }).join('') : '<div class="empty">None yet</div>';
+}
+function pollEdit(id) {
+  const card = document.querySelector(`.pcard[data-id="${id}"]`);
+  pollEdits[id] = { question: card.querySelector('.pq').value, options: card.querySelector('.po').value };
+  const p = S.polls.find((x) => x.id === id);
+  const changed = pollEdits[id].question !== p.question || pollEdits[id].options !== p.options.join('\n');
+  // swap the buttons without re-rendering the fields you're typing in
+  const acts = card.querySelector('.acts');
+  if (acts.dataset.changed !== String(changed)) { acts.dataset.changed = String(changed); const keep = document.activeElement; document.activeElement.blur(); renderPolls(); const again = document.querySelector(`.pcard[data-id="${id}"] ${keep.classList.contains('pq') ? '.pq' : '.po'}`); again?.focus(); again?.setSelectionRange?.(again.value.length, again.value.length); }
+}
+async function savePoll(id, approve) {
+  const e = pollEdits[id];
+  await api(`/api/polls/${id}`, { method: 'PUT', body: { question: e.question, options: e.options.split('\n'), approve } });
+  delete pollEdits[id];
+  toast(approve ? 'Saved and approved: it goes out on time' : 'Saved. Approve it when you are happy with it.');
+  await refresh();
+}
+async function pollAct(id, action) {
+  await api(`/api/polls/${id}/${action}`, { method: 'POST' });
+  delete pollEdits[id];
+  toast({ approve: 'Approved: it goes out on time', unapprove: 'On hold: it will not be sent until you approve it', skip: 'Skipped: it will not be sent', restore: 'Brought back. Approve it to send it.', preview: 'Sent to your WhatsApp', redraft: 'New poll written. Check it, then approve.' }[action]);
+  await refresh();
+}
+async function savePollTo() {
+  const r = await api('/api/settings', { method: 'PUT', body: { pollPreviewTo: $('pollTo').value } });
+  toast(r.pollPreviewTo ? `Poll previews go to +${r.pollPreviewTo}` : 'No preview number: check polls here');
+  await refresh();
 }
 
 function renderProgs() {
@@ -796,7 +916,7 @@ async function refresh() {
   $('aiPill').className = 'pill ' + (S.aiReady ? 'ok' : 'bad');
   $('aiPill').textContent = S.aiReady ? 'Claude connected' : 'Add Anthropic key ⓘ';
   document.querySelectorAll('.rsDelay').forEach((el) => { el.textContent = S.rescheduleDelay; });
-  renderTabs(); renderSetup(); renderAttention(); renderToday(); renderWorkshops(); renderLineup(); renderWeek(); renderProgs(); renderAccounts();
+  renderTabs(); renderSetup(); renderAttention(); renderToday(); renderWorkshops(); renderLineup(); renderWeek(); renderPolls(); renderProgs(); renderAccounts();
   if (document.body.dataset.view === 'history' && Date.now() - (A?.loadedAt || 0) > 30_000) loadActivity();
 }
 
@@ -867,7 +987,7 @@ async function buildFacts() {
 
 // ---------- workshop editor ----------
 const F = ['name', 'programmeId', 'date', 'days', 'startTime', 'endTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime', 'active', 'formLink', 'zoomLink', 'firstSendDate',
-  'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'];
+  'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote', 'polls', 'pollTime'];
 // Same rule as the server: the setup-day message goes at the workshop-day time, or an hour before an early setup call
 function setupSendTime(w) {
   const t = w.dayOfTime || '10:00';
@@ -893,7 +1013,8 @@ function openEditor(id, focus, prefill) {
   note.hidden = !prefill?.copiedFrom;
   if (prefill?.copiedFrom) note.innerHTML = `⧉ Copied from <b>${esc(prefill.copiedFrom.displayName)}</b>: same number, links and times. Check the date${prefill.setupDate ? ', the setup call' : ''}, the <b>bonus form</b> and <b>Zoom</b>${prefill.setupLink ? ' and <b>setup call</b>' : ''} links are right for this run, then pick this run's groups below.`;
   $('delBtn').hidden = !cur;
-  for (const k of F) $('f_' + k).value = k === 'dayOf' || k === 'active' ? String(w[k] !== false) : w[k] ?? ''; // missing = on, same as the scheduler
+  for (const k of F) $('f_' + k).value = k === 'dayOf' || k === 'active' || k === 'polls' ? String(w[k] !== false) : w[k] ?? '';
+  if (!$('f_pollTime').value) $('f_pollTime').value = '16:00'; // missing = on, same as the scheduler
   $('f_days').value = String(w.days || w.daysShown || programmeDays(w.programmeId));
   $('f_hasSetup').value = String(!!w.setupDate); showSetup();
   $('f_setupDate').dataset.day1 = w.date || ''; // moving the workshop moves the setup call with it
@@ -901,6 +1022,7 @@ function openEditor(id, focus, prefill) {
   renderMoreDates((w.datesShown || [w.date, ...(w.moreDates || [])]).slice(1));
   $('f_programmeId').onchange = () => { checkFacts(); if (!cur) { $('f_days').value = String(programmeDays($('f_programmeId').value)); renderMoreDates(); } if (!cur && !prefill) fillFromLastRun(); renderPlan(); }; checkFacts();
   $('moreSettings').open = !!cur && (cur.active === false || cur.dayOf === false);
+  ['f_polls', 'f_pollTime'].forEach((k) => { $(k).onchange = renderPlan; });
   $('f_account').innerHTML = '<option value="">Choose sending number…</option>' + S.accounts.map((a) => `<option value="${a.id}" ${a.id === w.account ? 'selected' : ''}>${esc(a.name)} (${a.status})</option>`).join('');
   picked = new Map((w.groups || []).map((g) => [g.jid, g]));
   allGroups = []; $('pv').innerHTML = ''; $('pvMeta').textContent = ''; $('testRow').hidden = true; $('gSearch').value = '';
@@ -944,7 +1066,8 @@ function fillFromLastRun() {
   const last = S.workshops.filter((w) => w.programmeId === pid).sort((a, b) => b.date.localeCompare(a.date))[0];
   const note = $('prefillNote');
   if (!last) { note.hidden = true; return; }
-  for (const k of ['startTime', 'endTime', 'sendTime', 'dayOfTime', 'timeLabel', 'setupTime', 'setupEndTime', 'setupNote']) $('f_' + k).value = last[k] || $('f_' + k).value;
+  for (const k of ['startTime', 'endTime', 'sendTime', 'dayOfTime', 'timeLabel', 'setupTime', 'setupEndTime', 'setupNote', 'pollTime']) $('f_' + k).value = last[k] || $('f_' + k).value;
+  $('f_polls').value = String(last.polls !== false);
   if (last.setupDate && last.setupDate < last.date && !$('f_setupDate').value && $('f_date').value) { $('f_hasSetup').value = 'true'; $('f_setupDate').value = addDays($('f_date').value, diff(last.date, last.setupDate)); showSetup(); }
   $('f_days').value = String(last.days || last.daysShown || $('f_days').value); renderMoreDates();
   $('f_dayOf').value = String(last.dayOf !== false);
@@ -984,6 +1107,10 @@ function renderPlan() {
   const dayBefore = addDays(date, -1);
   if (dayBefore >= first && setupDays[0] === dayBefore) rows.push(['⏰', `<b>No "It's tomorrow" reminder</b> on ${niceDate(dayBefore)}: that's the day before the setup call, so only the setup reminder goes out.`]);
   else if (dayBefore >= first) rows.push(['⏰', `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${fmt12(tomorrowSendTime({ sendTime: v('sendTime'), setupDate: setupOn ? sDate : '', setupTime: sTime, setupEndTime: sEnd }, dayBefore))}${links([form && 'bonus form link', zoom && 'Zoom link'])}${sDate === dayBefore ? ', after the setup call (that day gets both messages)' : ''}`]);
+  if (v('polls') === 'true') {
+    const pd = pollDaysW({ date, firstSendDate: first, setupDate: setupOn ? sDate : '', polls: true });
+    if (pd.length) rows.push(['🗳️', `<b>Poll</b> on ${pd.map(niceDate).join(', ')} at ${fmt12(v('pollTime') || '16:00')}. Each is written the day before and sent to your WhatsApp to check; <b>it goes to the groups only once you approve it</b> (Polls tab).`]);
+  }
   if (v('dayOf') === 'true' && date >= today) rows.push(['🚀', `<b>"We're live today"</b> on ${niceDate(date)} at ${dayOfAt}${links([zoom && 'Zoom link'])}`]);
   const p = progById(v('programmeId'));
   const notes = [];
@@ -1042,7 +1169,7 @@ function renderReschedule() {
 function collect() {
   const b = {};
   for (const k of F) b[k] = $('f_' + k).value;
-  b.dayOf = b.dayOf === 'true'; b.active = b.active === 'true'; b.days = Number(b.days);
+  b.dayOf = b.dayOf === 'true'; b.active = b.active === 'true'; b.polls = b.polls === 'true'; b.days = Number(b.days);
   if ($('f_hasSetup').value !== 'true') for (const k of ['setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote']) b[k] = '';
   b.moreDates = b.days > 1 ? [...document.querySelectorAll('#moreDates input')].map((x) => x.value) : [];
   b.account = $('f_account').value;

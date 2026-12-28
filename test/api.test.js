@@ -17,7 +17,10 @@ fs.writeFileSync(path.join(dir, 'data', 'db.json'), JSON.stringify({ clearedV1: 
   workshops: [
     { id: 'bad', programmeId: 'p1', date: 'tomorrow', groups: 'abc', active: 'false' },
     { id: 'ok', programmeId: 'p1', date: '2027-12-01', startTime: '19:00', sendTime: '11:00', active: true, account: 'a1', groups: [{ jid: 'g@g.us', name: 'G' }] },
-  ], sends: [], history: {}, seeded: ['Akshat Consulting', 'Siddharth Ecom', 'Siddharth Consulting', 'Siddharth Algo Trading', 'Aarzoo Personal Finance', 'Aarzoo Leadership', 'Aarzoo Communication', 'Deepak Crypto', 'BO Akshat', 'BO Chirag'],
+  ], sends: [], history: {},
+  polls: [{ id: 'pl1', workshopId: 'ok', workshop: 'Prog', date: '2027-11-29', question: 'Q?', options: ['A', 'B', 'C'], status: 'draft', source: 'ai' },
+    { id: 'old', workshopId: 'ok', workshop: 'Prog', date: '2026-01-01', question: 'Old?', options: ['A', 'B'], status: 'sent', source: 'ai' }],
+  seeded: ['Akshat Consulting', 'Siddharth Ecom', 'Siddharth Consulting', 'Siddharth Algo Trading', 'Aarzoo Personal Finance', 'Aarzoo Leadership', 'Aarzoo Communication', 'Deepak Crypto', 'BO Akshat', 'BO Chirag'],
 }));
 const port = 4600 + Math.floor(Math.random() * 300);
 const srv = spawn(process.execPath, [path.join(root, 'src', 'index.js')], { cwd: dir, env: { ...process.env, PORT: String(port), HYPE_DRY_RUN: '1', HOST: '127.0.0.1', DASHBOARD_PASSWORD: '' }, stdio: 'ignore' });
@@ -96,6 +99,35 @@ try {
   assert.equal((await call('POST', '/api/workshops/ok/reschedule', { startTime: '19:00', endTime: '22:00', setupTime: '18:00' })).status, 400, 'nothing changed');
   await call('PUT', '/api/workshops/ok', { timeLabel: '' });
   assert.equal((await call('PUT', '/api/workshops/ok', { setupDate: '' })).json.setupTime, '', 'no setup call: its details are cleared');
+
+  // Polls: your preview number, then edit / approve / skip
+  assert.equal((await call('PUT', '/api/settings', { pollPreviewTo: 'abc' })).status, 400);
+  assert.ok((await call('PUT', '/api/settings', { pollPreviewTo: '9876543210' })).json.error.includes('country code'));
+  assert.equal((await call('PUT', '/api/settings', { pollPreviewTo: '+91 98765-43210' })).json.pollPreviewTo, '919876543210');
+  assert.equal((await call('GET', '/api/state')).json.settings.pollPreviewTo, '919876543210');
+  const poll = async () => (await call('GET', '/api/state')).json.polls.find((x) => x.id === 'pl1');
+  for (const body of [{ options: ['Only one'] }, { options: ['Same', 'same'] }, { question: '  ' }, { options: Array.from({ length: 13 }, (_, i) => `O${i}`) }]) {
+    assert.equal((await call('PUT', '/api/polls/pl1', body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await poll()).question, 'Q?', 'bad edits change nothing');
+  assert.equal((await call('POST', '/api/polls/pl1/approve')).json.status, 'approved');
+  let e = (await call('PUT', '/api/polls/pl1', { question: 'Which part excites you? *most*', options: ['One', '', 'Two', ' Three '] })).json;
+  assert.equal(e.status, 'draft', 'an edit needs approving again');
+  assert.equal(e.question, 'Which part excites you? most');
+  assert.deepEqual(e.options, ['One', 'Two', 'Three'], 'blank lines dropped, trimmed');
+  assert.equal(e.source, 'you');
+  assert.equal((await call('PUT', '/api/polls/pl1', { options: ['One', 'Two'], approve: true })).json.status, 'approved', 'save & approve');
+  assert.equal((await call('POST', '/api/polls/pl1/unapprove')).json.status, 'draft');
+  assert.equal((await call('POST', '/api/polls/pl1/skip')).json.status, 'skipped');
+  assert.equal((await call('POST', '/api/polls/pl1/restore')).json.status, 'draft');
+  assert.equal((await call('POST', '/api/polls/pl1/explode')).status, 400);
+  assert.equal((await call('POST', '/api/polls/old/approve')).status, 400, 'a poll that went out cannot be changed');
+  assert.equal((await call('PUT', '/api/polls/old', { question: 'X' })).status, 400);
+  assert.equal((await call('POST', '/api/polls/nope/approve')).status, 400);
+  assert.equal((await call('PUT', '/api/workshops/ok', { pollTime: 'later' })).status, 400);
+  const pw = (await call('PUT', '/api/workshops/ok', { polls: false, pollTime: '17:30' })).json;
+  assert.equal(pw.polls, false); assert.equal(pw.pollTime, '17:30');
+  assert.equal((await call('PUT', '/api/workshops/ok', { polls: true })).json.polls, true);
 
   // valid edits still work, including on a workshop whose number was removed
   assert.equal((await call('PUT', '/api/workshops/ok', { active: false })).status, 200);

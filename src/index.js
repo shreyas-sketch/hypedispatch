@@ -5,9 +5,10 @@ import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import { db, save, newId, log } from './db.js';
 import { startAccount, accountStatus, listGroups, logoutAccount, sendText, resyncAccount } from './wa.js';
-import { fetchPageText, extractFacts, composeMessage, withLinks } from './ai.js';
+import { fetchPageText, extractFacts, composeMessage, withLinks, composePoll, cleanPoll } from './ai.js';
+import { pollTimeOf, sendPreview, previewNumber } from './polls.js';
 import { startScheduler, RESCHEDULE_DELAY_MIN, lineup } from './scheduler.js';
-import { nowParts, phaseFor, prettyTime } from './time.js';
+import { nowParts, phaseFor, prettyTime, prettyDate } from './time.js';
 import { resolve, timeLabelOf, displayName, syncWorkshopGroups, lengthOf, lengthText, lengthInfo, datesOf, snapshotOf, rescheduledTo, forPhase, hasSetup, setupText, SETUP_PHASES } from './workshop.js';
 import { onRailway, storageIsTemporary, dataDir } from './paths.js';
 
@@ -131,6 +132,8 @@ app.get('/api/state', (req, res) => {
     accounts: d.accounts.map((a) => ({ ...a, ...accountStatus(a.id) })),
     workshops: d.workshops.map((w) => ({ ...w, displayName: safe(() => displayName(w), 'Workshop'), timeLabelShown: safe(() => timeLabelOf(w), ''), daysShown: safe(() => lengthOf(w), 1), daysSource: safe(() => lengthInfo(w).source, 'default'), datesShown: safe(() => datesOf(w), [w.date]), setupShown: safe(() => setupText(w), ''), today: safe(() => phaseFor(w, date), {}) })),
     sends: d.sends.slice(0, 60),
+    polls: (d.polls || []).slice(0, 80),
+    settings: { pollPreviewTo: previewNumber() },
     log: (d.log || []).slice(0, 200),
   });
 });
@@ -197,7 +200,7 @@ app.post('/api/programmes/:id/facts', wrap(async (req, res) => {
 // ----- workshops (a dated run of a programme, sent to its communities) -----
 const FIELDS = ['name', 'programmeId', 'date', 'startTime', 'timeLabel', 'sendTime', 'dayOf', 'dayOfTime',
   'account', 'groups', 'zoomLink', 'formLink', 'active', 'firstSendDate', 'days', 'moreDates',
-  'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'];
+  'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote', 'polls', 'pollTime'];
 // The setup call (optional): a date before day 1 and a start time; end time, link and a note are optional
 function checkSetup(next) {
   if (!next.setupDate) { for (const k of ['setupTime', 'setupEndTime', 'setupLink', 'setupNote']) next[k] = ''; return; }
@@ -213,20 +216,20 @@ function applyFields(ws, body) {
   for (const k of FIELDS) if (k in body) next[k] = body[k];
   const str = (k) => { if (next[k] == null) next[k] = ''; if (typeof next[k] !== 'string') throw new Error(`${k} must be text`); next[k] = next[k].trim(); };
   ['name', 'programmeId', 'date', 'startTime', 'timeLabel', 'sendTime', 'dayOfTime', 'account', 'zoomLink', 'formLink', 'firstSendDate',
-    'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote'].forEach(str);
+    'endTime', 'setupDate', 'setupTime', 'setupEndTime', 'setupLink', 'setupNote', 'pollTime'].forEach(str);
   if (!isDate(next.date)) throw new Error('Pick the workshop date');
   if (!next.programmeId) throw new Error('Pick which programme (landing page) this is');
   if (next.programmeId !== ws.programmeId && !db().programmes.some((p) => p.id === next.programmeId)) throw new Error('That programme no longer exists');
   // only check the number when it's being changed, so a workshop whose number was removed can still be paused/edited
   if (next.account && next.account !== ws.account && !db().accounts.some((a) => a.id === next.account)) throw new Error('That WhatsApp number no longer exists');
   const TIME_NAMES = { startTime: 'Start time', endTime: 'End time', setupTime: 'Setup call start time', setupEndTime: 'Setup call end time' };
-  for (const k of ['startTime', 'endTime', 'setupTime', 'setupEndTime', 'sendTime', 'dayOfTime']) if (next[k] && !isTime(next[k])) throw new Error(`${TIME_NAMES[k] || 'Message time'} must look like 19:00`);
+  for (const k of ['startTime', 'endTime', 'setupTime', 'setupEndTime', 'sendTime', 'dayOfTime', 'pollTime']) if (next[k] && !isTime(next[k])) throw new Error(`${TIME_NAMES[k] || 'Message time'} must look like 19:00`);
   if (next.endTime && next.startTime && next.endTime <= next.startTime) throw new Error('The workshop must end after it starts');
   if (next.setupNote.length > 300) throw new Error('Keep the setup call note under 300 characters');
   checkSetup(next);
   if (next.firstSendDate && !isDate(next.firstSendDate)) throw new Error('"Start sending from" must be a date');
   for (const k of ['zoomLink', 'formLink', 'setupLink']) if (next[k] && !/^https?:\/\/\S+$/i.test(next[k])) throw new Error(`The ${{ zoomLink: 'Zoom', formLink: 'bonus form', setupLink: 'setup call' }[k]} link must start with https://`);
-  for (const k of ['active', 'dayOf']) if (k in body) next[k] = body[k] !== false && body[k] !== 'false';
+  for (const k of ['active', 'dayOf', 'polls']) if (k in body) next[k] = body[k] !== false && body[k] !== 'false';
   if ('days' in body) next.days = parseDays(body.days);
   if ('days' in body || 'moreDates' in body || 'date' in body) {
     const more = parseMoreDates(next.moreDates, next.date, lengthOf(next));
@@ -239,17 +242,17 @@ function applyFields(ws, body) {
 }
 app.post('/api/workshops', wrap((req, res) => {
   const ws = applyFields({
-    id: newId(), sendTime: '11:00', dayOf: true, dayOfTime: '10:00', groups: [], active: true,
+    id: newId(), sendTime: '11:00', dayOf: true, dayOfTime: '10:00', groups: [], active: true, polls: true, pollTime: '16:00',
     firstSendDate: nowParts().date,
   }, req.body);
   db().workshops.push(ws); save();
   log('info', `${displayName(ws)}: created${ws.groups.length ? `, ${ws.groups.length} groups, auto-send on` : ''}`, { kind: 'change', workshopId: ws.id });
   res.json(ws);
 }));
-const LABELS = { date: 'workshop date', startTime: 'start time', sendTime: 'daily message time', dayOf: 'workshop-day message', dayOfTime: 'workshop-day message time',
+const LABELS = { polls: 'polls', pollTime: 'poll time', date: 'workshop date', startTime: 'start time', sendTime: 'daily message time', dayOf: 'workshop-day message', dayOfTime: 'workshop-day message time',
   endTime: 'end time', setupDate: 'setup call date', setupTime: 'setup call start', setupEndTime: 'setup call end', setupLink: 'setup call link', setupNote: 'setup call note',
   active: 'sending', firstSendDate: 'start sending from', days: 'length', moreDates: 'Day 2+ dates', formLink: 'bonus form link', zoomLink: 'Zoom link', account: 'sending number', programmeId: 'programme', name: 'name', timeLabel: 'time wording' };
-const shown = (k, v) => k === 'days' ? (v ? lengthText(v) : 'from the programme') : k === 'active' ? (v === false ? 'paused' : 'on') : k === 'dayOf' ? (v === false ? 'off' : 'on') : (v || '(blank)');
+const shown = (k, v) => k === 'days' ? (v ? lengthText(v) : 'from the programme') : k === 'active' ? (v === false ? 'paused' : 'on') : k === 'dayOf' || k === 'polls' ? (v === false ? 'off' : 'on') : (v || '(blank)');
 app.put('/api/workshops/:id', wrap((req, res) => {
   const ws = findWs(req.params.id);
   const before = structuredClone(ws);
@@ -264,7 +267,9 @@ app.put('/api/workshops/:id', wrap((req, res) => {
 }));
 app.delete('/api/workshops/:id', wrap((req, res) => {
   const ws = findWs(req.params.id);
-  db().workshops = db().workshops.filter((w) => w.id !== req.params.id); save();
+  db().workshops = db().workshops.filter((w) => w.id !== req.params.id);
+  for (const p of db().polls || []) if (p.workshopId === ws.id && ['draft', 'approved'].includes(p.status)) { p.status = 'cancelled'; p.note = 'the workshop was deleted'; }
+  save();
   log('info', `${displayName(ws)}: deleted`, { kind: 'change', workshopId: ws.id });
   res.json({ ok: true });
 }));
@@ -339,6 +344,74 @@ app.post('/api/workshops/:id/test', wrap(async (req, res) => {
   const group = (Array.isArray(ws.groups) ? ws.groups : []).find((g) => g.jid === req.body.jid)?.name || req.body.jid;
   log('info', `${displayName(ws)}: preview sent by hand to ${group}`, { kind: 'sent', workshopId: ws.id, manualText: req.body.text });
   res.json({ ok: true });
+}));
+
+// ----- polls -----
+// Your WhatsApp number for poll previews (digits with country code, e.g. 919876543210)
+app.put('/api/settings', wrap((req, res) => {
+  const d = db();
+  d.settings ||= {};
+  if ('pollPreviewTo' in req.body) {
+    const n = String(req.body.pollPreviewTo || '').replace(/[\s()+-]/g, '');
+    if (n && !/^\d{10,15}$/.test(n)) throw new Error('Enter your WhatsApp number with the country code, digits only, e.g. 919876543210');
+    if (/^\d{10}$/.test(n)) throw new Error('Add the country code in front, e.g. 91 for India: 91' + n);
+    d.settings.pollPreviewTo = n;
+    log('info', n ? `Poll previews will be sent to +${n}` : 'Poll previews switched off (no number)', { kind: 'change' });
+  }
+  save();
+  res.json({ pollPreviewTo: previewNumber() });
+}));
+const findPoll = (id) => { const p = (db().polls || []).find((x) => x.id === id); if (!p) throw new Error('Poll not found'); return p; };
+const pollWs = (p) => db().workshops.find((w) => w.id === p.workshopId);
+const editable = (p) => { if (!['draft', 'approved', 'skipped'].includes(p.status)) throw new Error(p.status === 'sending' || p.status === 'sent' ? 'This poll has already gone out' : 'This poll is no longer coming up'); if (p.date < nowParts().date) throw new Error('This poll\'s day has passed'); };
+const pollWhen = (p) => { const w = pollWs(p); return `${prettyDate(p.date)}${w ? ` at ${prettyTime(pollTimeOf(w))}` : ''}`; };
+// Edit the question / options. Saving changes needs approving again, unless approve: true (Save & approve)
+app.put('/api/polls/:id', wrap((req, res) => {
+  const p = findPoll(req.params.id); editable(p);
+  const options = Array.isArray(req.body.options) ? req.body.options.map((o) => String(o ?? '').trim()).filter(Boolean) : p.options;
+  const next = cleanPoll({ question: String(req.body.question ?? p.question).trim(), options });
+  if (!next.question) throw new Error('Write the poll question');
+  if (next.options.length < 2) throw new Error('A poll needs at least 2 options');
+  if (next.options.length > 12) throw new Error('WhatsApp polls can have up to 12 options');
+  if (new Set(next.options.map((o) => o.toLowerCase())).size !== next.options.length) throw new Error('Two options are the same');
+  const changed = next.question !== p.question || next.options.join('\n') !== p.options.join('\n');
+  Object.assign(p, next);
+  if (changed) { p.edited = true; p.source = 'you'; }
+  p.status = req.body.approve ? 'approved' : changed ? 'draft' : p.status === 'skipped' ? 'draft' : p.status;
+  if (p.status === 'approved') p.approvedAt = new Date().toISOString();
+  save();
+  log('info', `${p.workshop}: poll for ${pollWhen(p)} ${changed ? 'edited' : 'saved'}${p.status === 'approved' ? ' and approved' : ''}`, { kind: 'change', workshopId: p.workshopId });
+  res.json(p);
+}));
+app.post('/api/polls/:id/:action', wrap(async (req, res) => {
+  const p = findPoll(req.params.id);
+  const action = req.params.action;
+  if (!['approve', 'unapprove', 'skip', 'restore', 'preview', 'redraft'].includes(action)) throw new Error('Unknown action');
+  editable(p);
+  const ws = pollWs(p);
+  if (!ws) throw new Error('Its workshop was deleted');
+  if (action === 'approve') {
+    Object.assign(p, { status: 'approved', approvedAt: new Date().toISOString() });
+    const late = p.date === nowParts().date && nowParts().hm >= pollTimeOf(ws);
+    log('info', `${p.workshop}: poll for ${pollWhen(p)} approved${late ? ', sending now' : ''}`, { kind: 'change', workshopId: ws.id });
+  } else if (action === 'unapprove') { p.status = 'draft'; delete p.approvedAt; log('info', `${p.workshop}: poll for ${pollWhen(p)} un-approved (on hold)`, { kind: 'change', workshopId: ws.id }); }
+  else if (action === 'skip') { p.status = 'skipped'; log('info', `${p.workshop}: poll for ${pollWhen(p)} skipped, it will not be sent`, { kind: 'change', workshopId: ws.id }); }
+  else if (action === 'restore') { p.status = 'draft'; log('info', `${p.workshop}: skipped poll for ${pollWhen(p)} brought back (needs approving)`, { kind: 'change', workshopId: ws.id }); }
+  else if (action === 'preview') {
+    if (!previewNumber()) throw new Error('Set your WhatsApp number for poll previews first');
+    if (!(await sendPreview(ws, p))) throw new Error(`Could not send it to you: ${p.previewError}`);
+  } else if (action === 'redraft') {
+    const r = forPhase(resolve(ws), 'hype', p.date);
+    if (!r) throw new Error("This programme's fact sheet isn't built yet");
+    const previous = (db().polls || []).filter((x) => x.workshopId === ws.id && x.status !== 'cancelled').slice(0, 6).reverse();
+    const out = await composePoll(r, previous);
+    Object.assign(p, { question: out.question, options: out.options, source: out.source, note: out.error || null, status: 'draft', edited: false });
+    delete p.approvedAt; delete p.previewedAt; p.previewTries = 0;
+    log('info', `${p.workshop}: poll for ${pollWhen(p)} rewritten${out.source === 'ai' ? ' by Claude' : ' from a safe template'} (needs approving)`, { kind: 'change', workshopId: ws.id });
+    if (previewNumber()) await sendPreview(ws, p);
+  }
+  save();
+  res.json(p);
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

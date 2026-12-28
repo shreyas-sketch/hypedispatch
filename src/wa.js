@@ -209,18 +209,22 @@ export function isConnected(id) {
 const SEND_TIMEOUT_MS = 60_000;
 const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${ms / 1000}s`)), ms))]);
 
-export async function sendText(id, jid, text) {
+export const sendText = (id, jid, text) => sendContent(id, jid, { text });
+// A WhatsApp poll: one question, 2-12 options, members pick one
+export const sendPoll = (id, jid, poll) => sendContent(id, jid, { poll: { name: poll.question, values: poll.options, selectableCount: 1 } });
+
+async function sendContent(id, jid, content) {
   if (process.env.HYPE_DRY_RUN) {
     if (dryRunOffline.has(id)) throw new Error(`WhatsApp account "${id}" is not connected`);
     if (dryRunFailing.has(jid)) throw new Error('send failed (test)');
     if (dryRunErrors.has(jid)) throw new Error(dryRunErrors.get(jid));
     if (dryRunOpts.delayMs) await sleep(dryRunOpts.delayMs);
-    dryRunSent.push({ id, jid, text });
+    dryRunSent.push(content.poll ? { id, jid, poll: content.poll } : { id, jid, text: content.text });
     return `dry-${dryRunSent.length}`;
   }
   const s = live(id);
   // A half-dropped connection can make a send hang forever; give up and retry later instead
-  const sending = s.sock.sendMessage(jid, { text });
+  const sending = s.sock.sendMessage(jid, content);
   // Remember it even if it only completes after we stopped waiting: needed to answer "please resend"
   // requests from recipients' phones (otherwise they're stuck on "Waiting for this message")
   sending.then((sent) => rememberSent(id, sent)).catch(() => {});

@@ -25,7 +25,8 @@ process.env.GROUP_GAP_MAX_MS = '2';
 process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'hype-delivery-')));
 
 const { db, save } = await import('../src/db.js');
-const { tick, lineup } = await import('../src/scheduler.js');
+const { tick, lineup: lineupAll } = await import('../src/scheduler.js');
+const lineup = (...a) => lineupAll(...a).filter((m) => m.phase !== 'poll'); // polls are tested in polls.test.js
 const { dryRunSent, dryRunOffline, dryRunFailing, dryRunErrors, reportRejected } = await import('../src/wa.js');
 const wait = () => new Promise((r) => setTimeout(r, 300));
 const at = async (t) => { await tick(new Date(`2026-09-30T${t}:00+05:30`)); await wait(); };

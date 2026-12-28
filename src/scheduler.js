@@ -1,6 +1,7 @@
 // Checks every minute:
 //  1. Reschedules: announced 5 minutes after you save them (so you can still cancel), or right away with "Announce now"
 //  2. Daily messages: hype / tomorrow / day-of, sent once per day at each workshop's send time
+//  3. Polls: every other day, only once you approve them (see polls.js)
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -8,7 +9,8 @@ import { db, save, log } from './db.js';
 import { dataDir } from './paths.js';
 import { nowParts, phaseFor, phasesFor, sendTimeFor, addDays, startOf } from './time.js';
 import { composeMessage, withLinks, linksFor } from './ai.js';
-import { sendText, sleep, isConnected, onSendRejected, describeRejection } from './wa.js';
+import { sendText, sendPoll, sleep, isConnected, onSendRejected, describeRejection } from './wa.js';
+import { tickPolls, pollLineup } from './polls.js';
 import { resolve, timeLabelOf, displayName, programmeOf, lengthText, snapshotOf, rescheduledTo, forPhase, setupText } from './workshop.js';
 
 const running = new Set();
@@ -24,7 +26,7 @@ export const sendAtOf = (pr) => pr.sendAt || new Date(Date.parse(pr.enteredAt ||
 // While the sending number is disconnected (e.g. during a redeploy) we just wait; that doesn't use up attempts.
 const RETRY_EVERY_MIN = 5;
 const MAX_ROUNDS = 12; // about an hour of retries
-const notYet = (rec, now) => rec?.nextTryAt && now.getTime() < Date.parse(rec.nextTryAt);
+export const notYet = (rec, now) => rec?.nextTryAt && now.getTime() < Date.parse(rec.nextTryAt);
 
 // Only one copy of Hype Dispatch may send from the same data at a time (e.g. while a Railway redeploy overlaps)
 const INSTANCE = `${os.hostname()}:${process.pid}:${Math.random().toString(36).slice(2, 8)}`;
@@ -56,13 +58,13 @@ export function startScheduler() {
   setTimeout(() => lockedTick().catch(() => {}), 15_000); // catch up shortly after boot
 }
 
-function warnOnce(key, level, msg, extra = {}) {
+export function warnOnce(key, level, msg, extra = {}) {
   if (warned.has(key)) return;
   warned.add(key);
   log(level, msg, extra);
 }
 
-const PHASE_NAME = { hype: 'daily hype message', tomorrow: '"it\'s tomorrow" reminder', dayof: 'workshop-day message', setuptomorrow: '"setup call tomorrow" reminder', setupday: 'setup-day message', reschedule: 'date-change announcement' };
+const PHASE_NAME = { hype: 'daily hype message', tomorrow: '"it\'s tomorrow" reminder', dayof: 'workshop-day message', setuptomorrow: '"setup call tomorrow" reminder', setupday: 'setup-day message', reschedule: 'date-change announcement', poll: 'poll' };
 const clock = (hm) => { if (!hm) return ''; let [h, m] = hm.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}${m ? ':' + String(m).padStart(2, '0') : ''} ${ap}`; };
 
 // WhatsApp refused a message after it was sent: mark that group failed, retry only if it could help
@@ -115,6 +117,7 @@ function tickOne(ws, now, date, hm, d) {
   const rrec = ws.active !== false && !pr && d.sends.find((s) => s.workshopId === ws.id && s.phase === 'reschedule' && s.date === date);
   if (rrec && !rrec.done && !notYet(rrec, now)) launch(rrec.key, () => deliver(ws, rrec, now), displayName(ws));
   for (const slot of slots) tickSlot(ws, slot, now, date, hm, d, rrec);
+  tickPolls(ws, now, date, hm);
 }
 
 // One of today's messages for this workshop
@@ -204,6 +207,8 @@ function lineupOne(orig, now, today, hm, d, days, out) {
           : failedNow.length ? `${failedNow.length} group${failedNow.length > 1 ? 's' : ''} failed (${failedNow[0].error}), retrying${rec.nextTryAt ? ` at ${nowParts(new Date(rec.nextTryAt)).hm}` : ''}` : '';
         out.push({ ...base, phase, date: day, time, links: linksFor(ws, phase).map((l) => l.kind), blocked, retry, due: i === 0 && hm >= time });
       }
+      const poll = pollLineup(ws, day, hm, today);
+      if (poll) out.push({ ...base, ...poll, links: [], blocked });
     }
   }
 }
@@ -261,7 +266,7 @@ export async function runReschedule(ws, date, now = new Date()) {
   else { rec.done = true; save(); }
 }
 
-function newRecord(ws, key, date, phase, text, out) {
+export function newRecord(ws, key, date, phase, text, out) {
   const d = db();
   const rec = {
     key, workshopId: ws.id, workshop: displayName(ws), date, phase,
@@ -307,7 +312,7 @@ export async function deliver(ws, rec, now = new Date()) {
     }
     sending.add(slotKey);
     try {
-      const msgId = await sendText(ws.account, g.jid, rec.text);
+      const msgId = rec.poll ? await sendPoll(ws.account, g.jid, rec.poll) : await sendText(ws.account, g.jid, rec.text);
       rec.results[g.jid] = { ok: true, name: g.name, at: new Date().toISOString(), msgId };
     } catch (e) {
       const code = e.output?.statusCode || e.data?.attrs?.code || e.message;

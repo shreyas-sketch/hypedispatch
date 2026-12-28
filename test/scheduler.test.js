@@ -15,6 +15,10 @@ const fake = http.createServer((req, res) => {
   req.on('end', () => {
     const j = JSON.parse(body);
     const user = j.messages[0].content;
+    if (/WhatsApp polls/.test(j.system)) { // a poll (written the day before, held until approved)
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ id: 'msg_p', type: 'message', role: 'assistant', model: j.model, content: [{ type: 'text', text: '{"question":"Where are you starting from?","options":["New","Tried a bit","Doing it"]}' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }));
+    }
     prompts.push(user); bodies.push({ ...j, url: req.url, beta: req.headers['anthropic-beta'] });
     const fs_ = JSON.parse(user.match(/FACT SHEET:\n([\s\S]*?)\n\n(?:The workshop|TASK)/)[1]);
     const text = user.includes('RESCHEDULED')
@@ -33,7 +37,8 @@ process.env.GROUP_GAP_MAX_MS = '2';
 process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'hype-')));
 
 const { db, save } = await import('../src/db.js');
-const { tick, lineup } = await import('../src/scheduler.js');
+const { tick, lineup: lineupAll } = await import('../src/scheduler.js');
+const lineup = (...a) => lineupAll(...a).filter((m) => m.phase !== 'poll'); // polls are tested in polls.test.js
 const { dryRunSent } = await import('../src/wa.js');
 const wait = () => new Promise((r) => setTimeout(r, 300));
 const at = async (isoIST) => { await tick(new Date(isoIST + '+05:30')); await wait(); };
