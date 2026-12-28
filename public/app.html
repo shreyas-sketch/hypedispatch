@@ -129,6 +129,22 @@ main>*,.cols>*{min-width:0} /* let wide tables scroll inside their card instead 
 .tabs a.on{color:var(--ink);background:var(--bg);box-shadow:inset 0 -2px 0 var(--accent)}
 .tabs .pill{padding:1px 8px;font-size:11px}
 [data-tab]{display:none}
+body[data-view="today"] [data-tab~="today"]{display:block}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.tcard{background:var(--card,#fff);border:1px solid var(--line);border-radius:16px;padding:16px 18px;cursor:pointer}
+.tcard:hover{border-color:var(--accent)}
+.tcard h3{margin:0;font-size:17px}
+.tcard .meta{font-size:13px;color:var(--muted);margin:2px 0 10px}
+.titem{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.titem .ic{font-size:18px;width:22px;text-align:center}
+.titem .what{flex:1 1 150px;min-width:0}
+.titem .what b{display:block;font-size:14px}
+.titem .what span{font-size:12.5px;color:var(--muted)}
+.tcard.done{opacity:.8}
+.tcard.need{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}
+.tline{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.tline:first-child{border-top:0}
+.tline .grow{flex:1 1 200px}
 header .pill{white-space:nowrap}
 @media (max-width:1240px){.tabs .long{display:none}.tabs .short{display:inline}}
 body[data-view="workshops"] [data-tab~="workshops"],body[data-view="schedule"] [data-tab~="schedule"],body[data-view="programmes"] [data-tab~="programmes"],
@@ -177,8 +193,9 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
 <header>
   <h1>Hype<span>.</span>Dispatch</h1>
   <nav class="tabs" aria-label="Sections">
+    <a href="#today" data-go="today">Today <span class="pill warn" id="tabToday" hidden></span></a>
     <a href="#workshops" data-go="workshops">Workshops <span class="pill bad" id="tabWs" hidden></span></a>
-    <a href="#schedule" data-go="schedule">Schedule</a>
+    <a href="#schedule" data-go="schedule"><span class="long">Next 7 days</span><span class="short">Week</span></a>
     <a href="#polls" data-go="polls">Polls <span class="pill warn" id="tabPolls" hidden></span></a>
     <a href="#programmes" data-go="programmes">Programmes <span class="pill" id="tabProg"></span></a>
     <a href="#numbers" data-go="numbers"><span class="long">WhatsApp numbers</span><span class="short">Numbers</span> <span class="pill" id="tabNum"></span></a>
@@ -192,16 +209,20 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
 </header>
 
 <main>
-  <div class="banner" id="setup" data-tab="workshops" hidden></div>
-  <section class="card attention" id="attention" data-tab="workshops" hidden></section>
+  <div class="banner" id="setup" data-tab="today workshops" hidden></div>
 
-  <section class="card" data-tab="workshops">
-    <div class="row" style="margin-bottom:8px">
-      <h2 style="margin:0">Today</h2>
-      <span class="muted small" id="todaySub"></span>
+  <section data-tab="today">
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0;font-size:22px" id="todayTitle">Today</h2>
+      <span class="muted" id="todaySub"></span>
+      <span class="grow"></span>
+      <button class="primary" onclick="openEditor()">+ Add workshop</button>
     </div>
-    <div id="today"></div>
+    <div id="today" class="tgrid"></div>
+    <h2 style="margin:22px 0 10px;font-size:16px" id="tmrTitle">Tomorrow</h2>
+    <div id="tomorrow" class="card" style="padding:6px 18px"></div>
   </section>
+  <section class="card attention" id="attention" data-tab="today" hidden></section>
 
   <section class="card" data-tab="workshops">
     <div class="row" style="margin-bottom:12px">
@@ -507,11 +528,11 @@ const titleForLength = (title, n) => String(title || '').replace(LEN_RE, (m) => 
 const lenText = (n) => (n === 1 ? '1 day' : `${n} days`);
 
 // ---------- navigation (tabs follow the URL hash, so Back works) ----------
-const VIEWS = ['workshops', 'schedule', 'polls', 'programmes', 'numbers', 'history'];
+const VIEWS = ['today', 'workshops', 'schedule', 'polls', 'programmes', 'numbers', 'history'];
 function go(view) { if (location.hash !== '#' + view) location.hash = view; else showView(); }
 function showView() {
   const h = location.hash.slice(1);
-  const v = VIEWS.includes(h) ? h : h === 'week' ? 'schedule' : 'workshops';
+  const v = VIEWS.includes(h) ? h : h === 'week' ? 'schedule' : 'today';
   document.body.dataset.view = v;
   document.querySelectorAll('.tabs a').forEach((a) => { const on = a.dataset.go === v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (v === 'history' && S) loadActivity();
@@ -648,19 +669,64 @@ function renderAttention() {
 
 // What goes out today: still to come, then already sent
 let showAllToday = false;
-function renderToday() {
-  const todayItems = S.lineup.filter((m) => m.date === S.now.date);
-  const sent = S.sends.filter((x) => x.date === S.now.date && x.done);
-  const rows = [];
-  for (const m of todayItems) rows.push(`<div class="td"><div class="when">${m.due && !m.blocked ? 'Now' : fmt12(m.time)}</div><span class="pill ${m.phase}">${PHASE_LABEL[m.phase]}</span><span class="grow">${esc(m.workshop)} <span class="small muted">· ${m.groups} group${m.groups === 1 ? '' : 's'}</span></span>${m.blocked ? `<span class="pill bad">Won't send: ${esc(m.blocked)}</span>` : m.retry ? `<span class="small" style="color:var(--warn)">⏳ retrying</span>` : m.phase === 'poll' && m.hold ? `<span class="pill warn">✋ ${m.pollId ? 'Needs your approval' : 'Not written yet'}</span>` : ''}${previewBtn(m)}</div>`);
-  for (const x of sent) {
+// ---------- Today: one card per workshop, in plain words: what goes out today and whether it's done ----------
+const WHAT = { hype: 'Daily hype message', tomorrow: '"Tomorrow" reminder', dayof: '"Live today" reminder', setuptomorrow: '"Setup call tomorrow" reminder', setupday: '"Setup call today" reminder', reschedule: 'New date announcement', poll: 'Poll' };
+const ICON = { hype: '🔥', tomorrow: '⏰', dayof: '🚀', setuptomorrow: '🛠️', setupday: '🛠️', reschedule: '📅', poll: '🗳️' };
+function todayItemsFor(w, day) {
+  const items = [];
+  for (const x of S.sends.filter((y) => y.workshopId === w.id && y.date === day && y.done)) {
     const r = Object.values(x.results || {}), ok = r.filter((y) => y.ok).length;
     const at = r.map((y) => y.at).filter(Boolean).sort()[0];
-    rows.push(`<div class="td"><div class="when">${at ? clockOf(at) : ''}</div><span class="pill ${x.phase}">${PHASE_LABEL[x.phase]}</span><span class="grow">${esc(x.workshop)}</span><span class="pill ${ok === r.length ? 'ok' : 'warn'}">✓ Sent to ${ok}/${r.length}</span></div>`);
+    items.push({ phase: x.phase, sort: at ? clockOf(at) : '00:00', state: ok === r.length ? 'sent' : 'partial',
+      text: `${ok === r.length ? '✓ Sent' : `Sent to ${ok} of ${r.length} groups`}${at ? ' at ' + clockOf(at) : ''}` });
   }
-  $('todaySub').textContent = `${todayItems.length} still to go · ${sent.length} sent`;
-  const shown = showAllToday ? rows : rows.slice(0, 6);
-  $('today').innerHTML = rows.length ? shown.join('') + (rows.length > 6 ? `<div style="margin-top:6px"><button class="ghost small" onclick="showAllToday=!showAllToday;renderToday()">${showAllToday ? 'Show less' : `Show all ${rows.length}`}</button></div>` : '') : '<div class="empty">Nothing goes out today</div>';
+  for (const m of S.lineup.filter((y) => y.workshopId === w.id && y.date === day)) {
+    const st = m.blocked ? 'blocked' : m.phase === 'poll' && m.hold ? 'need' : 'later';
+    const text = m.blocked ? `Won't send: ${m.blocked}`
+      : st === 'need' ? (m.pollId ? `Needs your approval before ${fmt12(m.time)}` : `Being written, goes at ${fmt12(m.time)} after you approve`)
+      : m.due ? 'Sending now' : m.retry ? 'Retrying' : `Goes at ${fmt12(m.time)}`;
+    items.push({ ...m, sort: m.time, state: st, text });
+  }
+  return items.sort((a, b) => a.sort.localeCompare(b.sort));
+}
+function itemRow(m, day) {
+  const btn = m.state === 'sent' || m.state === 'partial' ? '' : m.phase === 'poll'
+    ? `<button class="small ${m.state === 'need' && m.pollId ? 'primary' : ''}" onclick="event.stopPropagation();go('polls')">${m.state === 'need' && m.pollId ? 'Check & approve' : 'See poll'}</button>`
+    : m.state === 'blocked' ? `<button class="small" onclick="event.stopPropagation();openEditor('${m.workshopId}')">Fix</button>`
+    : day === S.now.date ? `<button class="small" onclick="event.stopPropagation();quickPreview('${m.workshopId}','${m.phase}')">Preview</button>` : '';
+  const color = m.state === 'sent' ? 'var(--ok)' : m.state === 'blocked' || m.state === 'partial' ? 'var(--bad)' : m.state === 'need' ? 'var(--warn)' : 'var(--muted)';
+  return `<div class="titem"><span class="ic">${ICON[m.phase] || '•'}</span><div class="what"><b>${WHAT[m.phase] || m.phase}</b><span style="color:${color};font-weight:600">${esc(m.text)}</span></div>${btn}</div>`;
+}
+function renderToday() {
+  const day = S.now.date, tmr = addDays(day, 1);
+  const live = S.workshops.filter((w) => !isPast(w)).sort((a, b) => a.date.localeCompare(b.date));
+  $('todayTitle').textContent = `Today · ${new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}`;
+  let toGo = 0, sent = 0, need = 0;
+  const cards = live.map((w) => {
+    const items = todayItemsFor(w, day);
+    toGo += items.filter((m) => m.state === 'later' || m.state === 'need').length;
+    sent += items.filter((m) => m.state === 'sent').length;
+    need += items.filter((m) => m.state === 'need' || m.state === 'blocked' || m.state === 'partial').length;
+    const left = diff(day, w.date);
+    const when = left === 0 ? '🔴 Live today' : left === 1 ? 'Live tomorrow' : `${left} days to go`;
+    const cls = items.some((m) => m.state === 'need' || m.state === 'blocked') ? 'need' : items.length && items.every((m) => m.state === 'sent') ? 'done' : '';
+    return `<div class="tcard ${cls}" onclick="openEditor('${w.id}')" title="Open workshop">
+      <h3>${esc(progById(w.programmeId)?.name || w.displayName)}</h3>
+      <div class="meta">${datesLabel(datesOfW(w))}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''} · <b>${when}</b> · ${w.groups?.length || 0} group${w.groups?.length === 1 ? '' : 's'}${w.active === false ? ' · <span style="color:var(--bad)">Paused</span>' : ''}</div>
+      ${items.length ? items.map((m) => itemRow(m, day)).join('') : '<div class="titem"><span class="ic">😴</span><div class="what"><span>Nothing goes out today</span></div></div>'}
+    </div>`;
+  });
+  $('todaySub').textContent = live.length ? [toGo && `${toGo} still to go`, sent && `${sent} sent`, need && `${need} need you`].filter(Boolean).join(' · ') || 'Nothing today' : '';
+  $('tabToday').hidden = !need; $('tabToday').textContent = need;
+  $('today').innerHTML = cards.length ? cards.join('') : '<div class="card empty">No upcoming workshops. Press <b>+ Add workshop</b> to start.</div>';
+  // Tomorrow: one line per workshop
+  const lines = live.map((w) => {
+    const items = todayItemsFor(w, tmr);
+    if (!items.length) return '';
+    return `<div class="tline" style="cursor:pointer" onclick="openEditor('${w.id}')"><b style="min-width:180px">${esc(progById(w.programmeId)?.name || w.displayName)}</b><span class="grow">${items.map((m) => `${ICON[m.phase] || ''} ${WHAT[m.phase]} <span class="muted">${m.state === 'blocked' ? '(won\'t send: ' + esc(m.blocked) + ')' : fmt12(m.time)}</span>`).join(' &nbsp;·&nbsp; ')}</span></div>`;
+  }).filter(Boolean);
+  $('tmrTitle').hidden = $('tomorrow').hidden = !lines.length;
+  $('tomorrow').innerHTML = lines.join('');
 }
 
 function renderTabs() {
