@@ -122,7 +122,8 @@ export const SETUP_PHASES = ['setuptomorrow', 'setupday'];
 // Once the setup call is over, messages are only about the workshop: drop the setup call from the facts
 export function forPhase(r, phase, today) {
   if (!r?.factSheet?.setup_date_text) return r;
-  if (SETUP_PHASES.includes(phase) || !(r.setupDate < today)) return r;
+  const over = r.setupDate < today || (r.setupDate === today && phase === 'tomorrow'); // that message goes after the setup call
+  if (SETUP_PHASES.includes(phase) || !over) return r;
   const factSheet = { ...r.factSheet };
   for (const k of ['setup_date_text', 'setup_time_text', 'setup_about', 'old_setup_text']) delete factSheet[k];
   return { ...r, factSheet };

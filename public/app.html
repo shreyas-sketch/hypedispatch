@@ -334,7 +334,7 @@ button.pill:hover{filter:brightness(.95);text-decoration:underline}
         <div id="moreDates" class="span4 form" hidden></div>
         <label class="span4">Setup call before the workshop?
           <select id="f_hasSetup"><option value="false">No setup call</option><option value="true">Yes, there's a setup call</option></select>
-          <span class="help">A short call before the live event. The day before it and on the day itself, only the setup call reminder goes out; after it, only the workshop reminders.</span></label>
+          <span class="help">A short call before the live event. The day before it and on the day itself, only the setup call reminder goes out; after it, only the workshop reminders. If it's the day before the workshop, that day also gets the "it's tomorrow" reminder once the setup call is over.</span></label>
         <div id="setupBox" class="span4 form" hidden>
           <label>Setup call date<input id="f_setupDate" type="date"></label>
           <label>Starts (IST)<input id="f_setupTime" type="time"></label>
@@ -709,7 +709,7 @@ function renderWeek() {
       if (p === 'event') return `<td class="cell"><div class="star">★ ${datesOfW(w).length > 1 ? `Day ${datesOfW(w).indexOf(d) + 1}` : 'Workshop'}</div></td>`;
       const t = p === 'dayof' ? w.dayOfTime : p === 'setupday' ? setupSendTime(w) : w.sendTime;
       const sent = S.sends.find((s) => s.key === `${w.id}|${d}|${p}` && s.done);
-      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}</td>`;
+      return `<td class="cell"><span class="pill ${p}">${sent ? '✓ ' : ''}${PHASE_LABEL[p]}</span><div class="t">${t || ''}</div>${p === 'dayof' ? '<div class="star">★ ' + fmt12(w.startTime) + '</div>' : p === 'setupday' ? '<div class="star">🛠 Setup ' + fmt12(w.setupTime) + '</div>' : ''}${p === 'setupday' && diff(d, w.date) === 1 ? `<span class="pill tomorrow" style="margin-top:4px">${S.sends.find((s) => s.key === `${w.id}|${d}|tomorrow` && s.done) ? '✓ ' : ''}Tomorrow</span><div class="t">${tomorrowSendTime(w, d)}</div>` : ''}</td>`;
     }).join('');
     return `<tr><td class="name" tabindex="0" role="button" title="Open to edit, reschedule or preview" onclick="openEditor('${w.id}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openEditor('${w.id}')}">${esc(progById(w.programmeId)?.name || w.displayName)}<div class="small muted">${niceDate(w.date)}${w.timeLabelShown ? ' · ' + esc(w.timeLabelShown) : ''}</div><div style="margin-top:4px">${warn}</div></td>${cells}</tr>`;
   }).join('');
@@ -875,6 +875,14 @@ function setupSendTime(w) {
   const [h, m] = w.setupTime.split(':').map(Number), x = Math.max(0, h * 60 + m - 60);
   return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
 }
+// Same rule as the server: on a setup day, the "it's tomorrow" message goes once the setup call is over
+function tomorrowSendTime(w, day) {
+  const usual = w.sendTime || '11:00';
+  if (!w.setupTime || w.setupDate !== day) return usual;
+  let after = w.setupEndTime && w.setupEndTime > w.setupTime ? w.setupEndTime : null;
+  if (!after) { const [h, m] = w.setupTime.split(':').map(Number), x = Math.min(1439, h * 60 + m + 60); after = `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; }
+  return after > usual ? after : usual;
+}
 function showSetup() { $('setupBox').hidden = $('f_hasSetup').value !== 'true'; }
 function openEditor(id, focus, prefill) {
   cur = id ? S.workshops.find((w) => w.id === id) : null;
@@ -973,7 +981,8 @@ function renderPlan() {
   if (setupOn && setupDays[0] >= first) rows.push(['🛠️', `<b>"Setup call tomorrow" reminder</b> on ${niceDate(setupDays[0])} at ${send}${links([form && 'bonus form link', sLink && 'setup call link'])}. Only about the setup call.`]);
   if (setupOn && sDate >= first) rows.push(['🛠️', `<b>"Setup call today"</b> on ${niceDate(sDate)} at ${fmt12(setupSendTime({ dayOfTime: v('dayOfTime'), setupTime: sTime }))}${links([form && 'bonus form link', sLink && 'setup call link'])}. Only about the setup call.`]);
   const dayBefore = addDays(date, -1);
-  if (dayBefore >= first) rows.push(['⏰', setupDays.includes(dayBefore) ? `<b>No "It's tomorrow" reminder</b> on ${niceDate(dayBefore)}: that's a setup call day, so only the setup reminder goes out. The Zoom link goes out on the workshop day.` : `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${send}${links([form && 'bonus form link', zoom && 'Zoom link'])}`]);
+  if (dayBefore >= first && setupDays[0] === dayBefore) rows.push(['⏰', `<b>No "It's tomorrow" reminder</b> on ${niceDate(dayBefore)}: that's the day before the setup call, so only the setup reminder goes out.`]);
+  else if (dayBefore >= first) rows.push(['⏰', `<b>"It's tomorrow" reminder</b> on ${niceDate(dayBefore)} at ${fmt12(tomorrowSendTime({ sendTime: v('sendTime'), setupDate: setupOn ? sDate : '', setupTime: sTime, setupEndTime: sEnd }, dayBefore))}${links([form && 'bonus form link', zoom && 'Zoom link'])}${sDate === dayBefore ? ', after the setup call (that day gets both messages)' : ''}`]);
   if (v('dayOf') === 'true' && date >= today) rows.push(['🚀', `<b>"We're live today"</b> on ${niceDate(date)} at ${dayOfAt}${links([zoom && 'Zoom link'])}`]);
   const p = progById(v('programmeId'));
   const notes = [];
@@ -996,6 +1005,7 @@ function renderPlan() {
   if (!zoom) notes.push('No Zoom link yet. Add it before the day-before message.');
   if (v('hasSetup') === 'true' && sDate && sDate >= date) notes.push('⚠️ The setup call must be before the workshop (Day 1).');
   if (v('hasSetup') === 'true' && (!sDate || !sTime)) notes.push('⚠️ Pick the setup call date and start time.');
+  if (setupOn && sDate === addDays(date, -1) && tomorrowSendTime({ sendTime: v('sendTime'), setupDate: sDate, setupTime: sTime, setupEndTime: sEnd }, sDate) >= '22:00') notes.push('⚠️ The setup call ends too late at night for the "it\'s tomorrow" reminder (nothing goes out after 10 PM).');
   if (p?.signature) notes.push(`Every message ends with: ${waFormat(p.signature).replace(/\n/g, ' · ')}`);
   $('plan').innerHTML = (rows.length > 1 ? rows.map(([i, t]) => `<div class="item"><span>${i}</span><div>${t}</div></div>`).join('') : '<div class="empty">That date has passed, so nothing more will be sent.</div>')
     + (notes.length ? `<div class="small muted" style="display:grid;gap:4px;margin-top:4px">${notes.map((n) => `<div>${n}</div>`).join('')}</div>` : '');

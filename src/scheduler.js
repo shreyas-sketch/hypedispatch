@@ -6,7 +6,7 @@ import os from 'os';
 import path from 'path';
 import { db, save, log } from './db.js';
 import { dataDir } from './paths.js';
-import { nowParts, phaseFor, sendTimeFor, addDays, startOf } from './time.js';
+import { nowParts, phaseFor, phasesFor, sendTimeFor, addDays, startOf } from './time.js';
 import { composeMessage, withLinks, linksFor } from './ai.js';
 import { sendText, sleep, isConnected, onSendRejected, describeRejection } from './wa.js';
 import { resolve, timeLabelOf, displayName, programmeOf, lengthText, snapshotOf, rescheduledTo, forPhase, setupText } from './workshop.js';
@@ -107,51 +107,54 @@ export async function tick(now = new Date()) {
 }
 
 function tickOne(ws, now, date, hm, d) {
-  {
-    const name = displayName(ws);
-    // Once today's send time has passed, any reason for NOT sending is written to the activity log (once a day)
-    const slot = phaseFor(ws, date).phase;
-    const slotDue = slot && hm >= sendTimeFor(ws, slot);
-    const why = (reason, level = 'warn') => slotDue && warnOnce(`${ws.id}|${date}|why`, level,
-      `${name}: today's ${PHASE_NAME[slot]} (${clock(sendTimeFor(ws, slot))}) was NOT sent: ${reason}`, { kind: 'notsent', workshopId: ws.id });
-    if (ws.active === false) { why('the workshop is paused (More settings → Sending)', 'info'); return; }
+  const slots = phasesFor(ws, date);
+  // 1. Pending reschedule: hold everything else for this workshop until it's announced
+  const pr = ws.active !== false && ws.pendingReschedule;
+  if (pr && (pr.sendNow || now.getTime() >= Date.parse(sendAtOf(pr)))) launch(`${ws.id}|${date}|reschedule`, () => runReschedule(ws, date, now), displayName(ws));
+  // A reschedule that went out today: finish delivering it
+  const rrec = ws.active !== false && !pr && d.sends.find((s) => s.workshopId === ws.id && s.phase === 'reschedule' && s.date === date);
+  if (rrec && !rrec.done && !notYet(rrec, now)) launch(rrec.key, () => deliver(ws, rrec, now), displayName(ws));
+  for (const slot of slots) tickSlot(ws, slot, now, date, hm, d, rrec);
+}
 
-    // 1. Pending reschedule: hold everything else for this workshop until it's announced
-    const pr = ws.pendingReschedule;
-    if (pr) {
-      if (pr.sendNow || now.getTime() >= Date.parse(sendAtOf(pr))) {
-        launch(`${ws.id}|${date}|reschedule`, () => runReschedule(ws, date, now), name);
-      } else why(`a date change to ${pr.date} is waiting to be announced (at ${clock(nowParts(new Date(sendAtOf(pr))).hm)}); regular messages pause until then`);
-      return;
-    }
-    // A reschedule went out today: finish delivering it. It replaces today's daily hype, but the
-    // day-before and workshop-day messages still go out (they carry the Zoom link).
-    const rrec = d.sends.find((s) => s.workshopId === ws.id && s.phase === 'reschedule' && s.date === date);
-    if (rrec) {
-      if (!rrec.done && !notYet(rrec, now)) launch(rrec.key, () => deliver(ws, rrec, now), name);
-      if (slot === 'hype' || !slot) { why('the date-change announcement went out today instead', 'info'); return; }
-      if (!rrec.done) return; // send the announcement first
-    }
-
-    // 2. Regular daily message
-    if (ws.firstSendDate && date < ws.firstSendDate) { why(`it's set to start sending from ${ws.firstSendDate} (More settings → Start sending from)`); return; }
-    const phase = slot;
-    if (!phase || !slotDue) return;
-    const key = `${ws.id}|${date}|${phase}`;
-    const rec = d.sends.find((s) => s.key === key);
-    const starts = startOf(ws, phase);
-    if (starts && hm >= starts && !rec?.done) {
-      const what = phase === 'setupday' ? 'the setup call' : 'the workshop';
-      if (rec) { rec.done = true; rec.note = `stopped: ${what} had started`; save(); }
-      why(`${what} had already started (${clock(starts)}) before it could go out`);
-      return;
-    }
-    if (!ws.groups?.length) { why('no WhatsApp groups are picked for it'); return; }
-    if (!ws.account) { why('no sending WhatsApp number is picked for it'); return; }
-    if (rec?.done || notYet(rec, now)) return;
-    if (hm >= LATEST_SEND_TIME() && !rec) { why(`it was already past ${clock(LATEST_SEND_TIME())}, too late in the night to message the groups (it was probably down, or added in the evening)`); return; }
-    launch(key, () => runSend(ws, phase, date, key, now), name);
+// One of today's messages for this workshop
+function tickSlot(ws, slot, now, date, hm, d, rrec) {
+  const name = displayName(ws);
+  const at = sendTimeFor(ws, slot, date);
+  // Once its send time has passed, any reason for NOT sending is written to the activity log (once a day)
+  const slotDue = hm >= at;
+  const why = (reason, level = 'warn') => slotDue && warnOnce(`${ws.id}|${date}|why|${slot}`, level,
+    `${name}: today's ${PHASE_NAME[slot]} (${clock(at)}) was NOT sent: ${reason}`, { kind: 'notsent', workshopId: ws.id });
+  if (ws.active === false) { why('the workshop is paused (More settings → Sending)', 'info'); return; }
+  const pr = ws.pendingReschedule;
+  if (pr) {
+    if (!(pr.sendNow || now.getTime() >= Date.parse(sendAtOf(pr)))) why(`a date change to ${pr.date} is waiting to be announced (at ${clock(nowParts(new Date(sendAtOf(pr))).hm)}); regular messages pause until then`);
+    return;
   }
+  // A reschedule went out today: it replaces today's daily hype, but the other messages still go out (they carry the links)
+  if (rrec) {
+    if (slot === 'hype') { why('the date-change announcement went out today instead', 'info'); return; }
+    if (!rrec.done) return; // send the announcement first
+  }
+
+  // 2. Regular daily message
+  if (ws.firstSendDate && date < ws.firstSendDate) { why(`it's set to start sending from ${ws.firstSendDate} (More settings → Start sending from)`); return; }
+  const phase = slot;
+  if (!slotDue) return;
+  const key = `${ws.id}|${date}|${phase}`;
+  const rec = d.sends.find((s) => s.key === key);
+  const starts = startOf(ws, phase);
+  if (starts && hm >= starts && !rec?.done) {
+    const what = phase === 'setupday' ? 'the setup call' : 'the workshop';
+    if (rec) { rec.done = true; rec.note = `stopped: ${what} had started`; save(); }
+    why(`${what} had already started (${clock(starts)}) before it could go out`);
+    return;
+  }
+  if (!ws.groups?.length) { why('no WhatsApp groups are picked for it'); return; }
+  if (!ws.account) { why('no sending WhatsApp number is picked for it'); return; }
+  if (rec?.done || notYet(rec, now)) return;
+  if (hm >= LATEST_SEND_TIME() && !rec) { why(`it was already past ${clock(LATEST_SEND_TIME())}, too late in the night to message the groups (it was probably down, or added in the evening)`); return; }
+  launch(key, () => runSend(ws, phase, date, key, now), name);
 }
 
 // Everything lined up to go out in the next few days (shown on the dashboard, no approval needed)
@@ -185,22 +188,22 @@ function lineupOne(orig, now, today, hm, d, days, out) {
     }
     for (let i = 0; i < days; i++) {
       const day = addDays(today, i);
-      if (i === 0 && skipToday && phaseFor(ws, day).phase === 'hype') continue;
       if (ws.firstSendDate && day < ws.firstSendDate) continue;
-      const { phase } = phaseFor(ws, day);
-      if (!phase) continue;
-      const time = sendTimeFor(ws, phase);
-      const rec = d.sends.find((s) => s.key === `${ws.id}|${day}|${phase}`);
-      if (rec?.done) continue; // already sent
-      if (i === 0 && startOf(ws, phase) && hm >= startOf(ws, phase)) continue; // workshop / setup call already started
-      if (i === 0 && !rec && hm >= LATEST_SEND_TIME()) continue; // too late tonight
-      // every group already got this type of message today from another workshop
-      if (i === 0 && ws.groups?.length && ws.groups.every((g) => d.sends.some((s) => s.workshopId !== ws.id && s.date === day && s.phase === phase && s.results?.[g.jid]?.ok))) continue;
-      const cur = new Set((ws.groups || []).map((g) => g.jid));
-      const failedNow = rec ? Object.entries(rec.results || {}).filter(([jid, r]) => !r.ok && cur.has(jid)).map(([, r]) => r) : [];
-      const retry = rec?.waiting ? `${rec.waiting}, will send as soon as it reconnects`
-        : failedNow.length ? `${failedNow.length} group${failedNow.length > 1 ? 's' : ''} failed (${failedNow[0].error}), retrying${rec.nextTryAt ? ` at ${nowParts(new Date(rec.nextTryAt)).hm}` : ''}` : '';
-      out.push({ ...base, phase, date: day, time, links: linksFor(ws, phase).map((l) => l.kind), blocked, retry, due: i === 0 && hm >= time });
+      for (const phase of phasesFor(ws, day)) {
+        if (i === 0 && skipToday && phase === 'hype') continue;
+        const time = sendTimeFor(ws, phase, day);
+        const rec = d.sends.find((s) => s.key === `${ws.id}|${day}|${phase}`);
+        if (rec?.done) continue; // already sent
+        if (i === 0 && startOf(ws, phase) && hm >= startOf(ws, phase)) continue; // workshop / setup call already started
+        if (i === 0 && !rec && hm >= LATEST_SEND_TIME()) continue; // too late tonight
+        // every group already got this type of message today from another workshop
+        if (i === 0 && ws.groups?.length && ws.groups.every((g) => d.sends.some((s) => s.workshopId !== ws.id && s.date === day && s.phase === phase && s.results?.[g.jid]?.ok))) continue;
+        const cur = new Set((ws.groups || []).map((g) => g.jid));
+        const failedNow = rec ? Object.entries(rec.results || {}).filter(([jid, r]) => !r.ok && cur.has(jid)).map(([, r]) => r) : [];
+        const retry = rec?.waiting ? `${rec.waiting}, will send as soon as it reconnects`
+          : failedNow.length ? `${failedNow.length} group${failedNow.length > 1 ? 's' : ''} failed (${failedNow[0].error}), retrying${rec.nextTryAt ? ` at ${nowParts(new Date(rec.nextTryAt)).hm}` : ''}` : '';
+        out.push({ ...base, phase, date: day, time, links: linksFor(ws, phase).map((l) => l.kind), blocked, retry, due: i === 0 && hm >= time });
+      }
     }
   }
 }

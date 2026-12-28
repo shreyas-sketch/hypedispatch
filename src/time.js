@@ -35,6 +35,15 @@ export function phaseFor(ws, today) {
   return { phase: null, daysLeft: d };
 }
 
+// Every message due that day. Usually one; when the setup call is the day before the workshop, that day gets
+// the setup-day message first and then, once the setup call is over, the "it's tomorrow" workshop reminder.
+export function phasesFor(ws, today) {
+  const { phase } = phaseFor(ws, today);
+  if (phase === 'setupday' && daysBetween(today, ws.date) === 1) return ['setupday', 'tomorrow'];
+  return phase ? [phase] : [];
+}
+const plus = (hm, min) => { const [h, m] = hm.split(':').map(Number); const t = Math.min(23 * 60 + 59, h * 60 + m + min); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+
 // "19:00" minus some minutes, never before midnight
 const minus = (hm, min) => { const [h, m] = hm.split(':').map(Number); const t = Math.max(0, h * 60 + m - min); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
@@ -44,7 +53,14 @@ export function addDays(iso, n) {
   return d.toISOString().slice(0, 10);
 }
 
-export function sendTimeFor(ws, phase) {
+// `today` matters only on a setup day that is also the day before the workshop
+export function sendTimeFor(ws, phase, today) {
+  if (phase === 'tomorrow' && ws.setupTime && ws.setupDate === today) {
+    // after the setup call: when it ends (or an hour after it starts), and not before the usual time
+    const after = ws.setupEndTime && ws.setupEndTime > ws.setupTime ? ws.setupEndTime : plus(ws.setupTime, 60);
+    const usual = ws.sendTime || '11:00';
+    return after > usual ? after : usual;
+  }
   if (phase === 'setupday') {
     // like the workshop-day message, but always before the setup call starts (an hour before an early one)
     const t = ws.dayOfTime || '10:00';

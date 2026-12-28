@@ -95,7 +95,7 @@ Some runs have a short **setup call** before the live event. In the form choose 
 - **Before the setup call**, the daily messages give both: the setup call's date and time, and the workshop's date and time (e.g. *7 PM to 10 PM IST* when an end time is set).
 - **The day before the setup call** and **the setup day itself**, only the setup call reminder goes out (with the setup call link). Nothing about the workshop that day.
 - **After the setup call**, only the workshop reminders: hype, "it's tomorrow" and workshop day.
-- If the setup call is the day before the workshop, that day gets the setup message instead of the "it's tomorrow" one; the Zoom link still goes out on the workshop day.
+- If the setup call is the day before the workshop, that day gets both: the setup message in the morning, then the "it's tomorrow" workshop reminder (with the Zoom link) once the setup call is over (at its end time, or an hour after it starts).
 - The setup-day message goes at the workshop-day message time, or an hour before the setup call if it starts earlier.
 - **Reschedule** moves the setup call with Day 1 (same gap), or give it a new date or time. Moving only the setup call sends an update saying the workshop itself hasn't moved.
 

@@ -319,6 +319,31 @@ assert.equal(dryRunSent.filter((m) => m.jid === 'late@g.us').length, 1, 'next mo
   assert.ok(got['20'].includes('https://zoom.us/j/live'));
   assert.ok(d.sends.some((x) => x.key === 'w18|2027-03-18|setupday' && x.done));
 
+  // Setup call the day before the workshop: that day gets both, the setup message first, the workshop one after the call
+  {
+    const { phasesFor } = await import('../src/time.js');
+    const w18b = { ...w18, id: 'w18b', date: '2027-04-11', setupDate: '2027-04-10', firstSendDate: '2027-04-09', groups: [{ jid: 'both@g.us', name: 'Both' }] };
+    assert.deepEqual(phasesFor(w18b, '2027-04-10'), ['setupday', 'tomorrow']);
+    assert.equal(sendTimeFor(w18b, 'tomorrow', '2027-04-10'), '19:00', 'after the setup call ends');
+    assert.equal(sendTimeFor({ ...w18b, setupEndTime: '' }, 'tomorrow', '2027-04-10'), '19:00', 'no end time: an hour after it starts');
+    assert.equal(sendTimeFor({ ...w18b, setupTime: '08:00', setupEndTime: '09:00' }, 'tomorrow', '2027-04-10'), '11:00', 'early setup call: the usual time');
+    assert.equal(sendTimeFor(w18b, 'tomorrow', '2027-04-03'), '11:00');
+    d.workshops.push(w18b);
+    const lu = lineup(new Date('2027-04-09T12:00:00+05:30')).filter((m) => m.workshopId === 'w18b').map((m) => `${m.date} ${m.time} ${m.phase}`);
+    assert.deepEqual(lu, ['2027-04-09 11:00 setuptomorrow', '2027-04-10 10:00 setupday', '2027-04-10 19:00 tomorrow', '2027-04-11 10:00 dayof']);
+    const sentAt = {};
+    for (const hm of ['10:00', '11:00', '18:30', '19:00', '19:01']) {
+      dryRunSent.length = 0;
+      await tick(new Date(`2027-04-10T${hm}:00+05:30`)); await wait();
+      sentAt[hm] = dryRunSent.filter((m) => m.jid === 'both@g.us').map((m) => m.text);
+    }
+    assert.equal(sentAt['10:00'].length, 1); assert.ok(/Setup call TODAY/.test(sentAt['10:00'][0]));
+    assert.deepEqual([sentAt['11:00'], sentAt['18:30'], sentAt['19:01']], [[], [], []], 'nothing else until the setup call is over');
+    assert.equal(sentAt['19:00'].length, 1, 'then the workshop reminder');
+    assert.ok(/Tomorrow is the day/.test(sentAt['19:00'][0]) && sentAt['19:00'][0].includes('https://zoom.us/j/live') && !/setup/i.test(sentAt['19:00'][0]), 'workshop only, with the Zoom link');
+    d.workshops = d.workshops.filter((w) => w !== w18b);
+  }
+
   // Reschedule: the setup call moves with day 1, or to its own new date; announcing only a setup change
   const mv = rescheduledTo(w18, { date: '2027-03-28' });
   assert.equal(mv.setupDate, '2027-03-25', 'keeps its gap'); assert.equal(mv.endTime, '22:00');
