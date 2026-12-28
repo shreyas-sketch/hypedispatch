@@ -19,8 +19,21 @@ assert.equal(phaseFor({ ...ws, dayOf: false }, '2026-10-04').phase, null);
 assert.deepEqual(nowParts(new Date('2026-09-30T20:00:00Z')), { date: '2026-10-01', hm: '01:30' });
 
 // Validator
-const good = '🤖 Walk away with 3 AI automations you built yourself.\n\nNot watched on a screen. Built by you, live, in one evening.\n\n*AI Income Workshop* goes live *Sunday, 7 PM IST* ⏰\n\n👉 Real builds, zero fluff\n👉 Questions answered live\n👉 A clear next step for the week\n\nYou are in. Now show up!\n\nThe people who show up live get the most out of it 🔥';
+const good = '🤖 *SNEAK PEEK*\n\nWalk away with 3 AI automations you built yourself.\n\nNot watched on a screen. Built by you, live, in one evening.\n\n*AI Income Workshop* goes live *Sunday, 7 PM IST* ⏰\n\n👉 Real builds, zero fluff\n👉 Questions answered live\n👉 A clear next step for the week\n\nYou are in. Now show up!\n\nThe people who show up live get the most out of it 🔥';
 assert.deepEqual(validate(good, ws, 'hype'), []);
+assert.ok(validate(good.replace('🤖 *SNEAK PEEK*\n\n', '🤖 '), ws, 'hype').some((i) => i.includes('headline')), 'no headline caught');
+{
+  // The build-up: stage follows how close it is, and the angle rotates through what the fact sheet has
+  const { buildBrief } = await import('../src/ai.js');
+  const f = { ...ws, factSheet: { ...ws.factSheet, host: 'Asha', outcomes: ['A plan'] } };
+  assert.ok(buildBrief(f, 'hype', '2026-09-26', []).includes('EARLY BUZZ'));
+  assert.ok(buildBrief(f, 'hype', '2026-09-30', []).includes('BUILDING MOMENTUM'));
+  assert.ok(buildBrief(f, 'hype', '2026-10-02', []).includes('ALMOST HERE'));
+  const angles = [0, 1, 2, 3, 4].map((n) => buildBrief(f, 'hype', '2026-09-30', Array(n).fill('x')).match(/ANGLE: ([^.]+)/)[1]);
+  assert.equal(new Set(angles).size, 5, 'a different angle each day: ' + angles);
+  assert.ok(!angles.includes('BONUS ALERT') && !angles.includes('IS THIS FOR YOU?'), 'only angles the fact sheet supports');
+  assert.equal(buildBrief(f, 'tomorrow', '2026-10-03', []), '', 'only the daily hype has stages');
+}
 assert.ok(validate(good.replace('3 AI', '10 AI'), ws, 'hype').some((i) => i.includes('"10"')), 'invented number caught');
 assert.ok(validate('Only 3 days left!! ' + good, ws, 'hype').some((i) => i.includes('countdown')), 'countdown caught');
 assert.ok(validate(good + ' https://x.com', ws, 'hype').some((i) => i.includes('link')), 'link caught');

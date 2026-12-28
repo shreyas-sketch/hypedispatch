@@ -123,6 +123,13 @@ Daily messages never go out late at night: if one couldn't go out by **10 PM** (
 - `/app`: the dashboard (needs the login when `DASHBOARD_PASSWORD` is set)
 - `/privacy`: what data is stored and sent
 
+## How the messages build up
+
+The daily messages are written as a **build-up**, like announcements a community manager drafts by hand:
+- Each one opens with a short bold **headline** for that day's angle (e.g. 🚨 *SNEAK PEEK*, 🎤 *MEET YOUR HOST*).
+- The **angle changes every day**: a sneak peek of what they'll learn, the before → after, the host, who it's for, a bonus, a common mistake it fixes, why to be there live. Only angles the fact sheet has facts for are used.
+- The **energy rises** as the day gets closer: early buzz (a week or more out), building momentum (3-5 days out), then "almost here".
+
 ## How it avoids made-up content
 
 - Claude only sees the programme's fact sheet plus this run's date and time, never the open web.

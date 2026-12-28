@@ -103,6 +103,8 @@ save();
 await at('2026-10-08T09:00:00'); assert.equal(dryRunSent.length, 14, 'announce now');
 assert.ok(dryRunSent[12].text.includes('Monday, 12 October') && dryRunSent[12].text.includes('8 PM IST'), 'keeps old time when only date changes');
 
+assert.ok(prompts.some((p) => p.includes('BUILD-UP STAGE') && p.includes("TODAY'S ANGLE")), 'daily hype prompts carry the build-up stage and angle');
+assert.ok(new Set(prompts.map((p) => (p.match(/TODAY'S ANGLE: ([^.]+)/) || [])[1]).filter(Boolean)).size > 1, 'the angle changes from day to day');
 console.log(`Scheduler test passed ✓  (${dryRunSent.length} messages across the week)\n\nReschedule announcement:\n${ann}`);
 fake.close();
 process.exit(0);

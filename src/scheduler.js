@@ -219,7 +219,7 @@ export async function runSend(ws, phase, date, key, now = new Date()) {
   let rec = d.sends.find((s) => s.key === key);
   if (!rec) {
     const previous = d.history[ws.id] || [];
-    const out = await composeMessage(r, phase, previous);
+    const out = await composeMessage(r, phase, previous, date);
     rec = newRecord(ws, key, date, phase, withLinks(out.text, r, phase), out);
     d.history[ws.id] = [...previous, out.text].slice(-12);
     save();
@@ -239,7 +239,7 @@ export async function runReschedule(ws, date, now = new Date()) {
   const r = forPhase(resolve(next, old), 'reschedule', date);
   if (!r) { warnOnce(`${ws.id}|${date}|reschedule|nofacts`, 'error', `${name}: the date change could NOT be announced: its programme has no fact sheet yet`, { kind: 'notsent', workshopId: ws.id }); return; }
 
-  const out = await composeMessage(r, 'reschedule', d.history[ws.id] || []);
+  const out = await composeMessage(r, 'reschedule', d.history[ws.id] || [], date);
 
   // Apply the change and create the send record together, so a crash can't lose it.
   // Stop if it was cancelled, changed (the next check announces the new one) or the workshop deleted while writing.

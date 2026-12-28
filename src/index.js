@@ -327,7 +327,7 @@ app.post('/api/workshops/:id/preview', wrap(async (req, res) => {
   } else r = resolve(ws);
   r = forPhase(r, phase, nowParts().date);
   if (!r) throw new Error("This programme's fact sheet isn't built yet");
-  const out = await composeMessage(r, phase, db().history[ws.id] || []);
+  const out = await composeMessage(r, phase, db().history[ws.id] || [], nowParts().date);
   res.json({ ...out, text: withLinks(out.text, r, phase) });
 }));
 

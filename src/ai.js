@@ -1,7 +1,7 @@
 // Landing page -> fact sheet (Sonnet) -> daily message (Haiku) -> validator -> fallback.
 import Anthropic from '@anthropic-ai/sdk';
 import * as cheerio from 'cheerio';
-import { prettyDate } from './time.js';
+import { prettyDate, daysBetween } from './time.js';
 
 // Workshop lengths mentioned in a text: "2-Day", "2 days", "two-day" -> [2].
 // Number words only count when hyphenated ("two-day"), so "one day you'll thank yourself" isn't a length,
@@ -95,7 +95,7 @@ export async function extractFacts(pageText, focus = '') {
 const PHASE_BRIEF = {
   hype: `A hype-building, FOMO-inducing message for a workshop that is still a few days away.
 Pick ONE angle from the fact sheet (a specific thing they'll learn, an outcome, the host, a bonus) and make them feel they'd be kicking themselves if they joined and then didn't show up.
-Open with a hook line that stops the scroll. Close with a push to block the date and show up live.
+After the headline, a hook line that stops the scroll. Close with a push to block the date and show up live.
 Do NOT write a countdown: no "X days left", "X days to go", no day counts at all. Build urgency through what's at stake, not a timer.
 Mention the date and time so they can block it.`,
   tomorrow: `The workshop is TOMORROW. Peak "it's happening tomorrow, you're in, now SHOW UP" energy.
@@ -131,17 +131,21 @@ Hard rules:
 - Only use numbers that appear in the fact sheet.
 - LENGTH: 60 to 80 words in total (count them; never under 55 or over 85). 5-7 short lines with a blank line between them. Each line is one punchy sentence of at most 15 words. People skim WhatsApp: every line must earn its place, no line repeats an idea.
 - Goal: get as many people as possible to actually show up LIVE. Every message should build hype and a real fear of missing out.
-- Tone: HIGH energy. Urgent, bold, exciting and personal, like a host who is genuinely pumped. Short punchy sentences. Fragments are fine. Exclamation marks are fine. Talk to "you". No corporate or bland lines like "join us for an informative session". One or two words in caps for emphasis is fine, never whole sentences.
+- Tone: HIGH energy. Urgent, bold, exciting and personal, like a host who is genuinely pumped. Short punchy sentences. Fragments are fine. Exclamation marks are fine. Talk to "you". No corporate or bland lines like "join us for an informative session". One or two words in caps for emphasis is fine, never whole sentences (the short headline may be in caps).
+- It must read like a real announcement a community manager drafted for this group today: a short bold HEADLINE first (an emoji + 2-5 words, e.g. 🚨 *SNEAK PEEK*, 🎤 *MEET YOUR HOST*, ⏰ *TOMORROW IT IS*), then the message. The headline names today's angle; never reuse a previous message's headline.
+- The messages are a BUILD-UP: each one should feel more exciting than the one before, like the energy rising as the day gets closer.
 - FOMO (truthfully, ONE line of it is enough): the "after" picture of what they walk away with, or showing up live vs hearing about it later. End with a short push to block the time and be there live.
 - Scarcity, limited seats, "no replay", deadlines or bonuses only for live attendees: use them ONLY if the fact sheet says so (then lean into them hard). Never make them up.
 - Use 3-5 emojis that fit the content (e.g. at the start of the hook and the bullet points).
-- Formatting (WhatsApp style): bold with ONE asterisk on each side, *like this* (never **double**, no # headings, no markdown). Bold the workshop name and the date and time together (e.g. *Sunday, 4 October, 7 PM IST*); optionally one key benefit. 2-3 bold parts in total, nothing else bold.
+- Formatting (WhatsApp style): bold with ONE asterisk on each side, *like this* (never **double**, no # headings, no markdown). Bold the headline, the workshop name, and the date and time together (e.g. *Sunday, 4 October, 7 PM IST*). 3-4 bold parts in total, nothing else bold.
 - One idea per line. 2-3 bullet points of what they'll get, each on its own line starting with 👉 and under 12 words.
 - Do not sign off or add a name at the end: the team signature is added automatically.
 - Must be clearly different from the previous messages (different opening, angle and structure).
 - Output only the message text.
 
 SHAPE TO AIM FOR (about 70 words; the [brackets] are placeholders, fill them only with facts from the fact sheet, never copy this wording):
+[emoji] *[SHORT HEADLINE FOR TODAY'S ANGLE]*
+
 🔥 [One-line hook about the biggest benefit]
 
 [One line that makes the hook concrete: the before → after]
@@ -156,6 +160,29 @@ SHAPE TO AIM FOR (about 70 words; the [brackets] are placeholders, fill them onl
 
 [Short push to block the time and be there live] 🙌`;
 
+// ---------- The build-up: each daily message has a stage (how close it is) and an angle (what it's about) ----------
+// Angles a community manager rotates through, each only if the fact sheet has something for it
+const ANGLES = [
+  { name: 'SNEAK PEEK', when: (f) => f.what_youll_learn?.length, brief: 'Tease ONE specific thing from what_youll_learn, like a sneak peek behind the curtain. Give enough to make them curious, not the whole thing.' },
+  { name: 'THE TRANSFORMATION', when: (f) => f.outcomes?.length, brief: 'Paint the before → after: where they are now vs where they walk out (only outcomes from the fact sheet).' },
+  { name: 'MEET YOUR HOST', when: (f) => f.host, brief: 'Spotlight the host (host, host_credentials). Why learning live from them is a big deal. Only credentials the fact sheet gives.' },
+  { name: 'IS THIS FOR YOU?', when: (f) => f.who_its_for?.length, brief: "Call out who this is for (who_its_for) so each reader thinks \"that's me\"." },
+  { name: 'BONUS ALERT', when: (f) => f.bonuses?.length, brief: 'Hype one bonus from the fact sheet (only as described there).' },
+  { name: 'THE BIG MISTAKE', when: (f) => f.what_youll_learn?.length || f.outcomes?.length, brief: 'Open with a common mistake or frustration the workshop fixes (from what_youll_learn/outcomes), then the fix is coming live.' },
+  { name: 'WHY LIVE', when: () => true, brief: 'Why being there LIVE beats hearing about it later: asking questions, the energy of the room, walking out with a plan.' },
+];
+export function buildBrief(ws, phase, today, previous = []) {
+  if (phase !== 'hype' || !today) return '';
+  const f = ws.factSheet || {};
+  const left = daysBetween(today, ws.date);
+  const stage = left >= 6 ? 'EARLY BUZZ: spark curiosity. Tease, don\'t tell everything; leave them wanting more.'
+    : left >= 3 ? 'BUILDING MOMENTUM: it\'s getting real. More concrete and more energy than the early messages.'
+    : "ALMOST HERE: the highest hype of the build-up so far. 'This is really happening' energy, with no day counts.";
+  const usable = ANGLES.filter((a) => a.when(f));
+  const angle = usable[previous.length % usable.length];
+  return `BUILD-UP STAGE: ${stage}\nTODAY'S ANGLE: ${angle.name}. ${angle.brief}\nThis is message ${previous.length + 1} of the build-up: it must feel more exciting than the previous ones, never flatter.`;
+}
+
 // What exactly changed in a reschedule: the date, the length, or both
 function rescheduleExtra(f = {}) {
   if (f.what_changed === 'setup call') return `\nIMPORTANT: the workshop itself has NOT moved (date_text, time_text are unchanged). Only the SETUP CALL changed${f.old_setup_text ? ` (it was ${f.old_setup_text})` : ''}: it is now on setup_date_text, setup_time_text. Say that clearly in the first line. Do not say the workshop moved.`;
@@ -167,12 +194,12 @@ function rescheduleExtra(f = {}) {
     : `\nIMPORTANT: the LENGTH also changed: it is now ${f.length_text} instead of ${f.old_length_text}. Say this clearly in the first two lines, together with the new date.`;
 }
 
-export async function draftMessage(ws, phase, previous = [], feedback = '') {
+export async function draftMessage(ws, phase, previous = [], feedback = '', today = '') {
   const res = await ai().messages.create({
     model: MSG_MODEL,
     max_tokens: 4000, // room for newer models that think before writing
     // Newer Sonnet/Opus models reject custom temperature; only send it to Haiku
-    ...(/haiku/i.test(MSG_MODEL) ? { temperature: 0.9 } : {}),
+    ...(/haiku/i.test(MSG_MODEL) ? { temperature: 1 } : {}),
     system: MSG_SYSTEM,
     messages: [{
       role: 'user',
@@ -180,6 +207,7 @@ export async function draftMessage(ws, phase, previous = [], feedback = '') {
         `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
         `The workshop date and time are ONLY what the fact sheet's date_text and time_text say.`,
         `TASK:\n${PHASE_BRIEF[phase].replace('[SETUP_ABOUT]', ws.factSheet?.setup_about ? 'What happens on it: see setup_about.' : 'Never invent what happens on it beyond that.')}${phase === 'reschedule' ? rescheduleExtra(ws.factSheet) : ''}`,
+        buildBrief(ws, phase, today, previous),
         linkBrief(ws, phase),
         previous.length ? `PREVIOUS MESSAGES (do not repeat these):\n${previous.slice(-6).map((m, i) => `${i + 1}. ${m}`).join('\n\n')}\n(Any date in these may be outdated. Never copy dates from them.)` : '',
         feedback ? `Your last draft was rejected: ${feedback}. Fix that.` : '',
@@ -243,7 +271,8 @@ export function validate(msg, ws, phase) {
   if (SELLING.test(msg)) issues.push('it asks them to register/sign up/buy, but they have already joined');
   const bold = (msg.match(/\*[^*\n]+\*/g) || []).length;
   if (bold < 2) issues.push('bold the workshop name and the date and time with single asterisks, *like this*');
-  if (bold > 5) issues.push('too much bold, keep it to 2-3 parts');
+  if (bold > 5) issues.push('too much bold, keep it to 3-4 parts');
+  if (!/\*[^*\n]+\*/.test(msg.split('\n')[0])) issues.push('start with a short bold headline on the first line, e.g. 🚨 *SNEAK PEEK*');
   if (phase === 'hype' && COUNTDOWN.test(msg)) issues.push('it reads like a countdown');
   if ((phase === 'setuptomorrow' || phase === 'setupday') && !/\bset[\s-]?up\b/i.test(msg)) issues.push('say clearly that this is about the setup call');
   if (phase === 'hype' && ws.factSheet?.setup_date_text && !/\bset[\s-]?up\b/i.test(msg)) issues.push('mention the setup call (its date and time) as well as the workshop');
@@ -356,11 +385,12 @@ export function withLinks(msg, ws, phase) {
 }
 
 // Full pipeline: up to 3 AI attempts, then fallback
-export async function composeMessage(ws, phase, previous) {
+// `today` (YYYY-MM-DD, the day it goes out) sets how far along the build-up is
+export async function composeMessage(ws, phase, previous, today = '') {
   let feedback = '';
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const draft = await draftMessage(ws, phase, previous, feedback);
+      const draft = await draftMessage(ws, phase, previous, feedback, today);
       const issues = validate(draft, ws, phase);
       if (!issues.length) return { text: draft, source: 'ai', attempts: attempt };
       feedback = issues.join('; ');
