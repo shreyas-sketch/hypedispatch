@@ -30,7 +30,8 @@ const { dryRunSent, dryRunOffline, dryRunFailing, dryRunErrors, reportRejected }
 const wait = () => new Promise((r) => setTimeout(r, 300));
 const at = async (t) => { await tick(new Date(`2026-09-30T${t}:00+05:30`)); await wait(); };
 
-const d = db();
+const { addSamples } = await import('./fixtures.js');
+const d = addSamples(db());
 const prog = d.programmes.find((p) => p.name === 'Akshat Consulting');
 prog.factSheet = { title: 'Big Workshop' };
 d.workshops.push({ id: 'w1', programmeId: prog.id, date: '2026-10-04', startTime: '19:00', sendTime: '11:00', active: true, account: 'a1',

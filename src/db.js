@@ -1,7 +1,6 @@
 // Tiny JSON-file store. Everything lives in data/db.json so it survives restarts.
 import fs from 'fs';
 import path from 'path';
-import { SEED_PROGRAMMES } from './seed.js';
 import { dataDir } from './paths.js';
 
 let DIR, FILE;
@@ -17,12 +16,15 @@ export function db() {
   cache = fs.existsSync(FILE)
     ? { ...structuredClone(EMPTY), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }
     : structuredClone(EMPTY);
-  // Add each seed programme once. Remember which were added so a renamed or deleted one doesn't come back.
-  cache.seeded ||= [];
-  for (const p of SEED_PROGRAMMES) {
-    if (cache.seeded.includes(p.name)) continue;
-    if (!cache.programmes.some((x) => x.name === p.name)) cache.programmes.push({ id: newId(), ...p, factSheet: null });
-    cache.seeded.push(p.name);
+  // One-time clean slate (Dec 2026): the old built-in programmes and every workshop that used them are removed,
+  // so you can add your own programmes. Sent-message history and the activity log are kept.
+  if (!cache.clearedV1) {
+    const had = cache.programmes.length || cache.workshops.length;
+    cache.programmes = []; cache.workshops = []; cache.history = {};
+    delete cache.seeded;
+    cache.clearedV1 = new Date().toISOString();
+    if (had) cache.log = [{ at: cache.clearedV1, level: 'info', msg: 'All programmes and workshops were cleared for a fresh start. Add your programmes on the Programmes tab.', kind: 'change' }, ...(cache.log || [])];
+    fs.writeFileSync(FILE, JSON.stringify(cache, null, 2));
   }
   for (const p of cache.programmes) delete p.pageText; // older versions stored the whole landing page here
   // Repair workshops a bad request may have damaged in older versions (wrong types would break pages and sends)
@@ -30,13 +32,6 @@ export function db() {
     if (!Array.isArray(w.groups)) w.groups = [];
     w.groups = w.groups.filter((g) => g && typeof g.jid === 'string');
     for (const k of ['active', 'dayOf']) if (typeof w[k] === 'string') w[k] = w[k] !== 'false';
-  }
-  // Give existing seed programmes their signature once (a signature you've edited or cleared is kept)
-  for (const p of SEED_PROGRAMMES) {
-    const prog = cache.programmes.find((x) => x.name === p.name);
-    if (prog && prog.signature === undefined) prog.signature = p.signature;
-    // official workshop name + host (once; your own edits are kept)
-    if (prog && prog.title === undefined) { prog.title = p.title; prog.host = p.host; }
   }
   return cache;
 }

@@ -38,8 +38,9 @@ const { dryRunSent } = await import('../src/wa.js');
 const wait = () => new Promise((r) => setTimeout(r, 300));
 const at = async (isoIST) => { await tick(new Date(isoIST + '+05:30')); await wait(); };
 
-const d = db();
-assert.equal(d.programmes.length, 10, 'seeded 10 programmes');
+const { addSamples } = await import('./fixtures.js');
+const d = addSamples(db());
+assert.equal(d.programmes.length, 10, '10 sample programmes');
 const prog = d.programmes.find((p) => p.name === 'Akshat Consulting');
 prog.factSheet = { title: 'High Value Consulting Workshop', host: 'Akshat', what_youll_learn: ['Package your expertise'] };
 d.workshops.push({

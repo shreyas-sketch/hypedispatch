@@ -1,8 +1,5 @@
-// The recurring workshops. Each one is set up once (fact sheet from its landing page),
-// then every dated run just picks a programme + a community.
-// `title` + `host` are the official workshop name and host used in every message (they override the fact sheet).
-// `signature` is added by code at the very end of every message (after the links). *text* = WhatsApp bold.
-export const SEED_PROGRAMMES = [
+// Sample programmes for the tests only (the app itself starts with none: you add your own on the Programmes tab).
+export const SAMPLE_PROGRAMMES = [
   { name: 'Akshat Consulting', title: 'High Value Consulting Workshop', host: 'Akshat Dani', landingUrl: 'https://highvalueconsulting.net/consulting-workshop/', signature: '*Team Akshat Dani*' },
   { name: 'Siddharth Ecom', title: 'Launch Method Workshop', host: 'Siddharth Kapoor', landingUrl: 'https://thelaunchblueprint.com/3-hour-workshop/', signature: '*Team Siddharth Kapoor*' },
   { name: 'Siddharth Consulting', title: 'High Value Consulting Workshop', host: 'Siddharth Kapoor', landingUrl: 'https://webinar.highvalueconsulting.net/live-consulting-workshop/', signature: '*Team Siddharth Kapoor*' },
@@ -17,3 +14,9 @@ export const SEED_PROGRAMMES = [
     focus: 'The AI for business owners masterclass. This page also advertises a data science programme: ignore that part.',
   },
 ];
+
+// Add the sample programmes to a test database (with ids, no fact sheet yet)
+export function addSamples(d) {
+  for (const p of SAMPLE_PROGRAMMES) d.programmes.push({ id: Math.random().toString(36).slice(2, 10), ...p, factSheet: null });
+  return d;
+}

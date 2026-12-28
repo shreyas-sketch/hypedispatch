@@ -12,11 +12,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hype-api-'));
 // a database with one damaged workshop (as an older version could have saved it)
 fs.mkdirSync(path.join(dir, 'data'));
-fs.writeFileSync(path.join(dir, 'data', 'db.json'), JSON.stringify({
+fs.writeFileSync(path.join(dir, 'data', 'db.json'), JSON.stringify({ clearedV1: 'x',
   programmes: [{ id: 'p1', name: 'Prog', factSheet: { title: 'T' } }], accounts: [{ id: 'a1', name: 'N1' }],
   workshops: [
     { id: 'bad', programmeId: 'p1', date: 'tomorrow', groups: 'abc', active: 'false' },
-    { id: 'ok', programmeId: 'p1', date: '2026-12-01', startTime: '19:00', sendTime: '11:00', active: true, account: 'a1', groups: [{ jid: 'g@g.us', name: 'G' }] },
+    { id: 'ok', programmeId: 'p1', date: '2027-12-01', startTime: '19:00', sendTime: '11:00', active: true, account: 'a1', groups: [{ jid: 'g@g.us', name: 'G' }] },
   ], sends: [], history: {}, seeded: ['Akshat Consulting', 'Siddharth Ecom', 'Siddharth Consulting', 'Siddharth Algo Trading', 'Aarzoo Personal Finance', 'Aarzoo Leadership', 'Aarzoo Communication', 'Deepak Crypto', 'BO Akshat', 'BO Chirag'],
 }));
 const port = 4600 + Math.floor(Math.random() * 300);
@@ -37,7 +37,7 @@ try {
     ['PUT', '/api/workshops/ok', { date: 'tomorrow' }], ['PUT', '/api/workshops/ok', { date: '2026-02-30' }], ['PUT', '/api/workshops/ok', { date: '' }],
     ['PUT', '/api/workshops/ok', { groups: 'abc' }], ['PUT', '/api/workshops/ok', { sendTime: 'banana' }], ['PUT', '/api/workshops/ok', { programmeId: 'nope' }],
     ['PUT', '/api/workshops/ok', { programmeId: '' }], ['PUT', '/api/workshops/ok', { zoomLink: 'zoom meeting' }], ['PUT', '/api/workshops/ok', { account: 'ghost' }],
-    ['POST', '/api/workshops', []], ['POST', '/api/workshops/ok/reschedule', { date: '2026-12-05', startTime: 'xx' }],
+    ['POST', '/api/workshops', []], ['POST', '/api/workshops/ok/reschedule', { date: '2027-12-05', startTime: 'xx' }],
     ['POST', '/api/workshops/ok/preview', { phase: 'bogus' }], ['PUT', '/api/programmes/p1', { factSheet: 'oops' }],
   ];
   for (const [m, u, b] of bads) {
@@ -52,21 +52,21 @@ try {
   assert.equal((await call('GET', '/api/state')).json.workshops.find((w) => w.id === 'ok').daysShown, 2);
   assert.equal((await call('POST', '/api/workshops/ok/reschedule', { days: 2 })).status, 400, 'nothing changed: refused');
   const rs = await call('POST', '/api/workshops/ok/reschedule', { days: 1 });
-  assert.equal(rs.status, 200); assert.equal(rs.json.date, '2026-12-01'); assert.equal(rs.json.days, 1);
+  assert.equal(rs.status, 200); assert.equal(rs.json.date, '2027-12-01'); assert.equal(rs.json.days, 1);
   await call('DELETE', '/api/workshops/ok/reschedule');
   // Day 2 on its own date
-  for (const moreDates of [['2026-11-30'], ['2026-12-01'], ['nope'], []]) assert.equal((await call('PUT', '/api/workshops/ok', { days: 2, moreDates })).status, 400, `bad day 2 ${moreDates}`);
-  const two = await call('PUT', '/api/workshops/ok', { days: 2, moreDates: ['2026-12-08'] });
-  assert.equal(two.status, 200); assert.deepEqual(two.json.moreDates, ['2026-12-08']);
+  for (const moreDates of [['2027-11-30'], ['2027-12-01'], ['nope'], []]) assert.equal((await call('PUT', '/api/workshops/ok', { days: 2, moreDates })).status, 400, `bad day 2 ${moreDates}`);
+  const two = await call('PUT', '/api/workshops/ok', { days: 2, moreDates: ['2027-12-08'] });
+  assert.equal(two.status, 200); assert.deepEqual(two.json.moreDates, ['2027-12-08']);
   const st2 = (await call('GET', '/api/state')).json.workshops.find((w) => w.id === 'ok');
-  assert.deepEqual(st2.datesShown, ['2026-12-01', '2026-12-08']); assert.equal(st2.daysSource, 'set');
-  const rs2 = await call('POST', '/api/workshops/ok/reschedule', { date: '2026-12-02' });
-  assert.deepEqual(rs2.json.moreDates, ['2026-12-09'], 'day 2 moves with day 1');
+  assert.deepEqual(st2.datesShown, ['2027-12-01', '2027-12-08']); assert.equal(st2.daysSource, 'set');
+  const rs2 = await call('POST', '/api/workshops/ok/reschedule', { date: '2027-12-02' });
+  assert.deepEqual(rs2.json.moreDates, ['2027-12-09'], 'day 2 moves with day 1');
   await call('DELETE', '/api/workshops/ok/reschedule');
-  const rs3 = await call('POST', '/api/workshops/ok/reschedule', { moreDates: ['2026-12-10'] });
-  assert.equal(rs3.status, 200, 'only day 2 moves'); assert.equal(rs3.json.date, '2026-12-01');
+  const rs3 = await call('POST', '/api/workshops/ok/reschedule', { moreDates: ['2027-12-10'] });
+  assert.equal(rs3.status, 200, 'only day 2 moves'); assert.equal(rs3.json.date, '2027-12-01');
   await call('DELETE', '/api/workshops/ok/reschedule');
-  assert.equal((await call('POST', '/api/workshops/ok/reschedule', { moreDates: ['2026-12-08'] })).status, 400, 'nothing changed');
+  assert.equal((await call('POST', '/api/workshops/ok/reschedule', { moreDates: ['2027-12-08'] })).status, 400, 'nothing changed');
   assert.equal((await call('PUT', '/api/workshops/ok', { days: 1 })).json.moreDates, undefined, 'back to 1 day: no day 2');
   assert.equal((await call('PUT', '/api/workshops/ok', { days: '' })).json.days, undefined, 'blank = follow the programme');
   assert.equal((await call('GET', '/api/nope')).status, 404);

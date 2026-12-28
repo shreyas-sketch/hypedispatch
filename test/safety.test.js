@@ -1,5 +1,5 @@
 // Run: node test/safety.test.js  (no WhatsApp or API key needed)
-// Checks the fixes for: account-id path escape, log flooding, and deleted seed programmes coming back.
+// Checks the fixes for: account-id path escape, log flooding, and the one-time programme clear.
 import assert from 'assert';
 import fs from 'fs';
 import os from 'os';
@@ -21,7 +21,10 @@ await assert.rejects(() => logoutAccount('..'), /Bad account id/);
 assert.ok(fs.existsSync(canary), 'folder outside data/auth survives');
 
 // 2. A workshop that can't send logs the problem once, not every minute
-const d = db();
+const { addSamples } = await import('./fixtures.js');
+assert.equal(db().programmes.length, 0, 'a new install starts with no programmes');
+const d = addSamples(db());
+save();
 const prog = d.programmes[0];
 d.workshops.push({ id: 'w1', programmeId: prog.id, date: '2026-10-10', sendTime: '11:00', active: true, account: 'a1', groups: [{ jid: 'g@g.us', name: 'G' }], firstSendDate: '2026-09-30' });
 d.workshops.push({ id: 'w2', programmeId: prog.id, date: '2026-10-10', sendTime: '11:00', active: true, groups: [], firstSendDate: '2026-09-30' });
@@ -50,27 +53,27 @@ assert.equal(d.log.filter((l) => l.msg.includes('no WhatsApp groups are picked')
   d.workshops = d.workshops.filter((w) => !w.id.startsWith('p'));
 }
 
-// 3. Deleted seed programmes stay deleted after a restart
-d.programmes = d.programmes.filter((p) => p.name !== 'Deepak Crypto');
-d.programmes.find((p) => p.name === 'BO Akshat').name = 'BO Akshat (renamed)';
-save();
-const reloaded = await import('../src/db.js?restart');
-const names = reloaded.db().programmes.map((p) => p.name);
-assert.ok(!names.includes('Deepak Crypto'), 'deleted seed not re-added');
-assert.ok(!names.includes('BO Akshat'), 'renamed seed not duplicated');
-assert.equal(names.length, 9);
-assert.equal(reloaded.db().programmes.find((p) => p.name === 'Deepak Crypto' || p.name === 'Aarzoo Personal Finance').signature, '*Team Aarzoo Shah*\nwww.aarzooshah.com', 'seed signature');
-
-// Older data (no signature field) gets the seed signature once; an edited one is kept
+// 3. Programmes you add stay after a restart (the one-time clear only happens once)
 {
-  const prog = reloaded.db().programmes.find((p) => p.name === 'BO Chirag');
-  prog.signature = '*Custom*';
-  const other = reloaded.db().programmes.find((p) => p.name === 'Siddharth Ecom');
-  delete other.signature;
-  reloaded.save();
-  const again = await import('../src/db.js?restart2');
-  assert.equal(again.db().programmes.find((p) => p.name === 'BO Chirag').signature, '*Custom*');
-  assert.equal(again.db().programmes.find((p) => p.name === 'Siddharth Ecom').signature, '*Team Siddharth Kapoor*');
+  const reloaded = await import('../src/db.js?restart');
+  assert.equal(reloaded.db().programmes.length, 10, 'kept after restart');
+}
+// 3b. Older data (before the clear): its programmes, workshops and message history are wiped once, the log is kept
+{
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'hype-old-'));
+  fs.mkdirSync(path.join(old, 'data'));
+  fs.writeFileSync(path.join(old, 'data', 'db.json'), JSON.stringify({ programmes: [{ id: 'p', name: 'Old' }], workshops: [{ id: 'w', programmeId: 'p', date: '2026-10-10', groups: [] }], accounts: [{ id: 'a', name: 'N' }], sends: [{ key: 'k', done: true }], history: { w: ['x'] }, seeded: ['Old'], log: [{ msg: 'earlier' }] }));
+  const prevDir = process.cwd();
+  process.chdir(old);
+  const fresh = await import('../src/db.js?old');
+  const o = fresh.db();
+  assert.equal(o.programmes.length, 0); assert.equal(o.workshops.length, 0); assert.deepEqual(o.history, {});
+  assert.equal(o.accounts.length, 1, 'WhatsApp numbers kept'); assert.equal(o.sends.length, 1, 'sent history kept');
+  assert.ok(o.log[0].msg.includes('cleared')); assert.equal(o.log[1].msg, 'earlier');
+  o.programmes.push({ id: 'n', name: 'New one' }); fresh.save();
+  const again = await import('../src/db.js?old2');
+  assert.equal(again.db().programmes.length, 1, 'not cleared a second time');
+  process.chdir(prevDir);
 }
 
 // Resync: saved group names are refreshed, and groups the number has left are reported
@@ -127,13 +130,8 @@ assert.equal(reloaded.db().programmes.find((p) => p.name === 'Deepak Crypto' || 
   assert.equal(syncWorkshopGroups('accC', list).wrongKind.length, 1);
 }
 
-// Official workshop name + host: pre-filled once for existing data, and they override the fact sheet in messages
+// Official workshop name + host override the fact sheet in messages
 {
-  const fresh = await import('../src/db.js?names');
-  const progs = fresh.db().programmes;
-  const sid = progs.find((p) => p.name === 'Siddharth Ecom');
-  assert.equal(sid.title, 'Launch Method Workshop'); assert.equal(sid.host, 'Siddharth Kapoor');
-  assert.equal(progs.find((p) => p.name === 'BO Chirag').host, 'Chirag Jhumkhawala');
   const { resolve } = await import('../src/workshop.js');
   const p = d.programmes.find((x) => x.name === 'Aarzoo Leadership');
   p.factSheet = { title: 'The Leadership Blueprint Masterclass (old name)', host: 'Aarzoo' };
