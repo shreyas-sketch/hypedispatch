@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hype-api-'));
 // a database with one damaged workshop (as an older version could have saved it)
 fs.mkdirSync(path.join(dir, 'data'));
-fs.writeFileSync(path.join(dir, 'data', 'db.json'), JSON.stringify({ clearedV1: 'x',
+fs.writeFileSync(path.join(dir, 'data', 'db.json'), JSON.stringify({ clearedV1: 'x', pollsV2: true,
   programmes: [{ id: 'p1', name: 'Prog', factSheet: { title: 'T' } }], accounts: [{ id: 'a1', name: 'N1' }],
   workshops: [
     { id: 'bad', programmeId: 'p1', date: 'tomorrow', groups: 'abc', active: 'false' },
