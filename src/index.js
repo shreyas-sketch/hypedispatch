@@ -404,7 +404,7 @@ app.post('/api/polls/:id/:action', wrap(async (req, res) => {
     const r = forPhase(resolve(ws), 'hype', p.date);
     if (!r) throw new Error("This programme's fact sheet isn't built yet");
     const previous = (db().polls || []).filter((x) => x.workshopId === ws.id && x.status !== 'cancelled').slice(0, 6).reverse();
-    const out = await composePoll(r, previous);
+    const out = await composePoll(r, previous, p.date);
     Object.assign(p, { question: out.question, options: out.options, source: out.source, note: out.error || null, status: 'draft', edited: false });
     delete p.approvedAt; delete p.previewedAt; p.previewTries = 0;
     log('info', `${p.workshop}: poll for ${pollWhen(p)} rewritten${out.source === 'ai' ? ' by Claude' : ' from a safe template'} (needs approving)`, { kind: 'change', workshopId: ws.id });

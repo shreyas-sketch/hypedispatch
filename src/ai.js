@@ -469,8 +469,9 @@ const POLL_SYSTEM = `You write WhatsApp polls for the community of a live online
 Everyone in the group has ALREADY joined the workshop (they paid to be there). The poll gets them talking, gets them excited, and makes them feel the workshop is built around them.
 Rules:
 - Use ONLY the fact sheet. Never invent topics, results, numbers or claims.
-- The question: one short, friendly line (under 100 characters) about THEM: what they're most excited to learn, their biggest struggle with the topic, where they are today, what they want to walk away with. One emoji at most.
-- 3 or 4 options, each under 40 characters, clearly different from each other. Each may start with one emoji.
+- The question: one short, friendly line (under 100 characters) about THEM and the COMING workshop: what they're most excited to learn, their biggest struggle with the topic, where they are right now, what they want to walk away with. End it with one fitting emoji.
+- The workshop has NOT happened yet: the poll goes out days before it (the task says when). Never write "today", "tonight" or "tomorrow" about the workshop; talk about it as coming up ("at the workshop", "from the workshop").
+- 3 or 4 options, each under 40 characters, clearly different from each other, and EVERY option starts with one fitting emoji (e.g. 🚀 💰 🎯 🧠 ⚙️ 📈).
 - No dates, times, days, prices, money, links or hashtags. No asterisks or other formatting (polls show plain text).
 - Never ask them to register, sign up, buy or share.
 - Reply with JSON only: {"question": "...", "options": ["...", "..."]}`;
@@ -484,6 +485,7 @@ export function validatePoll(p, ws) {
   if (p.options.some((o) => typeof o !== 'string' || !o.trim() || o.length > 60)) issues.push('keep each option under 40 characters');
   if (new Set(p.options.map((o) => String(o).trim().toLowerCase())).size !== p.options.length) issues.push('the options must all be different');
   if (/https?:\/\/|www\.|\.com\b/i.test(all)) issues.push('no links');
+  if (/\b(today|tonight|tomorrow|this (?:morning|afternoon|evening))\b/i.test(all)) issues.push('the workshop is still days away: never say today, tonight or tomorrow');
   if (mentionsPrice(all)) issues.push('never mention money or price');
   if (SELLING.test(all)) issues.push('they have already joined: never ask them to register or buy');
   if (/\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s\d{1,2}\b|\b\d{1,2}\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(all)) issues.push('no dates or times');
@@ -495,10 +497,22 @@ export function validatePoll(p, ws) {
 
 const clean = (s) => String(s || '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
 export const cleanPoll = (p) => ({ question: clean(p.question).slice(0, 255), options: p.options.map((o) => clean(o).slice(0, 100)) });
+// Every poll has emojis: one on the question and one at the start of each option (added if Claude left them out)
+const EMO = /\p{Extended_Pictographic}/u;
+const SPARE = ['🚀', '🎯', '💡', '📈', '🧠', '⚡', '🔥', '✨', '💪', '🛠️', '👀', '🙌'];
+export function withEmojis(p) {
+  const used = new Set([p.question, ...p.options].join(' ').match(/\p{Extended_Pictographic}/gu) || []);
+  const spare = SPARE.filter((e) => !used.has(e.replace('\uFE0F', '')) && !used.has(e));
+  let i = 0;
+  const next = () => spare[i++ % spare.length] || '✨';
+  return { ...p, question: EMO.test(p.question) ? p.question : `${p.question} ${next()}`, options: p.options.map((o) => (EMO.test(o) ? o : `${next()} ${o}`)) };
+}
 
-export async function draftPoll(ws, previousPolls = [], feedback = '') {
+export async function draftPoll(ws, previousPolls = [], feedback = '', day = '') {
+  const left = day && ws.date ? daysBetween(day, ws.date) : 0;
   const raw = await askMsgModel(POLL_SYSTEM, [
     `FACT SHEET:\n${JSON.stringify(ws.factSheet, null, 2)}`,
+    left > 0 ? `WHEN: this poll goes out on ${prettyDate(day)}, ${left} days before the workshop (${ws.factSheet?.date_text || prettyDate(ws.date)}). Write it for people looking forward to it.` : '',
     previousPolls.length ? `POLLS ALREADY SENT TO THIS GROUP (ask something different):\n${previousPolls.slice(-6).map((p, i) => `${i + 1}. ${p.question} [${p.options.join(' / ')}]`).join('\n')}` : '',
     feedback ? `Your last poll was rejected: ${feedback}. Fix that.` : '',
     'Write the poll now. JSON only.',
@@ -519,17 +533,17 @@ export function fallbackPoll(ws, n = 0) {
     { question: 'How are you joining the live session? 💻', options: ['💻 Laptop, notebook ready', '📱 On my phone', '🎧 Wherever I am, but live!'] },
     { question: 'How excited are you for the workshop? 🚀', options: ['🔥 Can\'t wait!', '🙂 Looking forward to it', '🤔 Curious to see what it\'s about'] },
   ].filter(Boolean);
-  return cleanPoll(polls[n % polls.length]);
+  return withEmojis(cleanPoll(polls[n % polls.length]));
 }
 
 // Up to 3 attempts, then a safe poll
-export async function composePoll(ws, previousPolls = []) {
+export async function composePoll(ws, previousPolls = [], day = '') {
   let feedback = '';
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const p = await draftPoll(ws, previousPolls, feedback);
+      const p = await draftPoll(ws, previousPolls, feedback, day);
       const issues = validatePoll(p, ws);
-      if (!issues.length) return { ...cleanPoll(p), source: 'ai', attempts: attempt };
+      if (!issues.length) return { ...withEmojis(cleanPoll(p)), source: 'ai', attempts: attempt };
       feedback = issues.join('; ');
     } catch (e) {
       feedback = '';

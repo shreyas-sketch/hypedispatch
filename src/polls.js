@@ -103,7 +103,7 @@ export async function draftPollFor(ws, day, now = new Date()) {
   const r = forPhase(resolve(ws), 'hype', day);
   if (!r) return null; // no fact sheet yet: the daily message already logs that, and "Lined up" shows it for the poll too
   const previous = polls().filter((p) => p.workshopId === ws.id && p.status !== 'cancelled').slice(0, 6).reverse();
-  const out = await composePoll(r, previous);
+  const out = await composePoll(r, previous, day);
   if (pollFor(ws.id, day) || !db().workshops.includes(ws)) return null; // written meanwhile, or the workshop was deleted
   const p = { id: newId(), workshopId: ws.id, workshop: name, date: day, question: out.question, options: out.options,
     source: out.source, note: out.error || null, status: 'draft', createdAt: new Date().toISOString() };

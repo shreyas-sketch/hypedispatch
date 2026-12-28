@@ -6,12 +6,14 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+const seenPrompts = [];
 let pollReply = () => ({ question: 'What are you most excited to learn? 🔥', options: ['🚀 Finding clients', '💰 Pricing my work', '🎯 Closing calls'] });
 const fake = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const j = JSON.parse(body);
+    seenPrompts.push(j.messages[0].content);
     const text = /WhatsApp polls/.test(j.system)
       ? JSON.stringify(pollReply())
       : '🔥 *Big Workshop* is almost here!\n\nYou are in. Now let us make it count.\n\nIt goes live *Sunday, 10 January, 7 PM IST* ⏰\n\n💡 Real, practical stuff you can use the very next day.\n\nBring your questions and your curiosity.\n\nThe people who show up live get the most out of it.\n\nBlock the time and be there ✨';
@@ -145,14 +147,27 @@ assert.ok(validatePoll(null, sheet).length);
 pollReply = () => ({ question: 'Register now for Sunday?', options: ['Yes'] });
 const fb = await composePoll({ factSheet: { title: 'Big Workshop', what_youll_learn: ['Finding clients', 'Pricing', 'Closing'] } }, []);
 assert.equal(fb.source, 'fallback');
-assert.deepEqual(fb.options, ['Finding clients', 'Pricing', 'Closing']);
+assert.deepEqual(fb.options.map((o) => o.replace(/^\S+ /, '')), ['Finding clients', 'Pricing', 'Closing']);
+assert.ok(fb.options.every((o) => /^\p{Extended_Pictographic}/u.test(o)), 'every option starts with an emoji');
 assert.ok(fallbackPoll({ factSheet: {} }).options.length >= 3, 'works with an empty fact sheet');
 assert.notDeepEqual(fallbackPoll({ factSheet: {} }, 0), fallbackPoll({ factSheet: {} }, 1), 'rotates');
 // asterisks are removed (polls show plain text)
 pollReply = () => ({ question: 'What are you *most* excited for?', options: ['**One**', 'Two', 'Three'] });
 const cl = await composePoll(sheet, []);
-assert.equal(cl.question, 'What are you most excited for?');
-assert.equal(cl.options[0], 'One');
+assert.ok(cl.question.startsWith('What are you most excited for? '), cl.question);
+assert.ok(/^\p{Extended_Pictographic}\S* One$/u.test(cl.options[0]), cl.options[0]);
+// Emojis: on the question and at the start of every option, added if Claude left them out
+assert.ok(/\p{Extended_Pictographic}/u.test(cl.question));
+assert.ok(cl.options.every((o) => /^\p{Extended_Pictographic}/u.test(o)), cl.options.join());
+assert.equal(new Set(cl.options.map((o) => o.split(' ')[0])).size, 3, 'different emojis');
+// The workshop is still days away: never "today" / "tomorrow"
+assert.ok(validatePoll({ question: 'What do you want to walk away with today?', options: ['A', 'B', 'C'] }, sheet).some((x) => x.includes('days away')));
+// Claude is told when the poll goes out and how far away the workshop is
+pollReply = () => ({ question: 'What do you want to walk away with?', options: ['🚀 A system', '🧠 Clarity', '📈 Sales'] });
+seenPrompts.length = 0;
+const timed = await composePoll({ date: '2027-01-16', factSheet: { title: 'Big Workshop', date_text: 'Saturday, 16 January' } }, [], '2026-12-29');
+assert.ok(seenPrompts.at(-1).includes('18 days before the workshop'), seenPrompts.at(-1));
+assert.deepEqual(timed.options, ['🚀 A system', '🧠 Clarity', '📈 Sales'], "Claude's own emojis are kept");
 
 fake.close();
 console.log('Poll tests passed ✓');

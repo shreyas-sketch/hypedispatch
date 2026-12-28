@@ -27,6 +27,15 @@ export function db() {
     fs.writeFileSync(FILE + '.tmp', JSON.stringify(cache, null, 2));
     fs.renameSync(FILE + '.tmp', FILE);
   }
+  // One-time (Dec 2026): polls written before they knew the workshop was days away (said "today") or had no emojis.
+  // Unapproved ones you haven't edited are cancelled, so a fresh one is written and sent to you to check again.
+  if (!cache.pollsV2) {
+    for (const p of cache.polls || []) {
+      const bad = /\b(today|tonight|tomorrow)\b/i.test([p.question, ...(p.options || [])].join(' ')) || !(p.options || []).every((o) => /\p{Extended_Pictographic}/u.test(o));
+      if (p.status === 'draft' && !p.edited && bad) { p.status = 'cancelled'; p.note = 'rewritten after an update (emojis, timing)'; }
+    }
+    cache.pollsV2 = true;
+  }
   for (const p of cache.programmes) delete p.pageText; // older versions stored the whole landing page here
   // Repair workshops a bad request may have damaged in older versions (wrong types would break pages and sends)
   for (const w of cache.workshops) {
