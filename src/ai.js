@@ -57,6 +57,7 @@ The same workshop runs again and again on different dates, so specific dates and
 Rules:
 - Use ONLY what the page text says. Never add, infer, or embellish.
 - Copy numbers, prices, names and claims exactly as written. Capture every numeric claim you find in other_key_facts.
+- Be generous and specific: capture every concrete module, deliverable, tool, pain point and promise on the page (in the page's words). These are what make the reminders exciting.
 - Do NOT record specific calendar dates or clock times. Durations ("3 hours", "2 evenings") are fine.
 - If something is not on the page, use null (or [] for lists).
 - Reply with JSON only, no commentary.`;
@@ -68,7 +69,10 @@ const FACT_SHAPE = `{
   "host": string|null,
   "host_credentials": string[],      // only what page states
   "who_its_for": string[],
+  "big_promise": string|null,        // the page's main headline promise, in its words
+  "pain_points": string[],           // problems/frustrations the page says the audience has
   "what_youll_learn": string[],
+  "what_youll_build": string[],      // concrete things they make/do/leave with during the workshop
   "outcomes": string[],
   "bonuses": string[],
   "price_text": string|null,
@@ -130,18 +134,21 @@ Hard rules:
 - The workshop lasts exactly "length_text". Never call it a different length (no "2-day" for a 1-day workshop). For a workshop of more than one day, "date_text" lists every day: mention them all.
 - If the fact sheet has "setup_date_text", there is a SETUP CALL before the workshop (setup_date_text, setup_time_text), separate from the workshop itself (date_text, time_text). Unless the task says otherwise, mention BOTH clearly: the setup call's date and time, and the workshop's date and time. Never mix them up. Bold both. Only say what happens on the setup call if "setup_about" says so.
 - Every fact must come from the FACT SHEET. Do not invent numbers, results, testimonials, bonuses, scarcity, prices, names or claims. If unsure, leave it out.
+- SPECIFIC beats generic, always. Use the most concrete, vivid details in the fact sheet: the exact things they'll build, do or walk out with (what_youll_build, what_youll_learn, outcomes), the pains it ends (pain_points), the big promise. Name them in the page's own words. A line that could be about any workshop ("learn valuable skills", "a clear next step", "show up live and get the most out of it") is a wasted line: cut it.
+- Turn features into feelings: not "you'll audit your website" but what that means for them ("find out exactly why your website isn't bringing leads, live"). Stay true to the fact sheet when you do this.
 - Never write URLs or links.
 - Only use numbers that appear in the fact sheet.
 - LENGTH: 60 to 80 words in total (count them; never under 55 or over 85). 5-7 short lines with a blank line between them. Each line is one punchy sentence of at most 15 words. People skim WhatsApp: every line must earn its place, no line repeats an idea.
 - Goal: get as many people as possible to actually show up LIVE. Every message should build hype and a real fear of missing out.
-- Tone: HIGH energy. Urgent, bold, exciting and personal, like a host who is genuinely pumped. Short punchy sentences. Fragments are fine. Exclamation marks are fine. Talk to "you". No corporate or bland lines like "join us for an informative session". One or two words in caps for emphasis is fine, never whole sentences (the short headline may be in caps).
+- Tone: HIGH energy. Write like a hyped-up insider letting the group in on something, not like a reminder notice. Urgent, bold, exciting and personal, like a host who is genuinely pumped. Short punchy sentences. Fragments are fine. Exclamation marks are fine. Talk to "you". No corporate or bland lines like "join us for an informative session". One or two words in caps for emphasis is fine, never whole sentences (the short headline may be in caps).
 - It must read like a real announcement a community manager drafted for this group today: a short bold HEADLINE first (an emoji + 2-5 words, e.g. 🚨 *SNEAK PEEK*, 🎤 *MEET YOUR HOST*, ⏰ *TOMORROW IT IS*), then the message. The headline names today's angle; never reuse a previous message's headline.
 - The messages are a BUILD-UP: each one should feel more exciting than the one before, like the energy rising as the day gets closer.
-- FOMO (truthfully, ONE line of it is enough): the "after" picture of what they walk away with, or showing up live vs hearing about it later. End with a short push to block the time and be there live.
+- FOMO (truthfully, ONE line of it is enough, and make it specific to this workshop): the "after" picture of what they walk away with, or showing up live vs hearing about it later. End with a short push to block the time and be there live.
 - Scarcity, limited seats, "no replay", deadlines or bonuses only for live attendees: use them ONLY if the fact sheet says so (then lean into them hard). Never make them up.
 - Use 3-5 emojis that fit the content (e.g. at the start of the hook and the bullet points).
 - Formatting (WhatsApp style): bold with ONE asterisk on each side, *like this* (never **double**, no # headings, no markdown). Bold the headline, the workshop name, and the date and time together (e.g. *Sunday, 4 October, 7 PM IST*). 3-4 bold parts in total, nothing else bold.
-- One idea per line. 2-3 bullet points of what they'll get, each on its own line starting with 👉 and under 12 words.
+- One idea per line. 2-3 bullet points of what they'll get, each on its own line starting with 👉 and under 12 words, each a concrete thing from the fact sheet (never vague).
+- Dates: write the date and time ONCE, on one line (with a setup call, one line each for the setup call and the workshop). Don't spend more lines on logistics.
 - Do not sign off or add a name at the end: the team signature is added automatically.
 - Must be clearly different from the previous messages (different opening, angle and structure).
 - Output only the message text.
@@ -149,9 +156,9 @@ Hard rules:
 SHAPE TO AIM FOR (about 70 words; the [brackets] are placeholders, fill them only with facts from the fact sheet, never copy this wording):
 [emoji] *[SHORT HEADLINE FOR TODAY'S ANGLE]*
 
-🔥 [One-line hook about the biggest benefit]
+🔥 [Scroll-stopping hook: the most exciting specific thing from the fact sheet, or the pain it ends]
 
-[One line that makes the hook concrete: the before → after]
+[One line that makes it vivid: what that means for them, the before → after]
 
 *[Workshop name]* goes live *[date, time]* ⏰
 
@@ -166,12 +173,13 @@ SHAPE TO AIM FOR (about 70 words; the [brackets] are placeholders, fill them onl
 // ---------- The build-up: each daily message has a stage (how close it is) and an angle (what it's about) ----------
 // Angles a community manager rotates through, each only if the fact sheet has something for it
 const ANGLES = [
+  { name: 'YOU WILL BUILD THIS', when: (f) => f.what_youll_build?.length, brief: 'Hype ONE concrete thing they will build or walk out with (what_youll_build), and make them picture having it done by the end of the day.' },
   { name: 'SNEAK PEEK', when: (f) => f.what_youll_learn?.length, brief: 'Tease ONE specific thing from what_youll_learn, like a sneak peek behind the curtain. Give enough to make them curious, not the whole thing.' },
   { name: 'THE TRANSFORMATION', when: (f) => f.outcomes?.length, brief: 'Paint the before → after: where they are now vs where they walk out (only outcomes from the fact sheet).' },
   { name: 'MEET YOUR HOST', when: (f) => f.host, brief: 'Spotlight the host (host, host_credentials). Why learning live from them is a big deal. Only credentials the fact sheet gives.' },
   { name: 'IS THIS FOR YOU?', when: (f) => f.who_its_for?.length, brief: "Call out who this is for (who_its_for) so each reader thinks \"that's me\"." },
   { name: 'BONUS ALERT', when: (f) => f.bonuses?.length, brief: 'Hype one bonus from the fact sheet (only as described there).' },
-  { name: 'THE BIG MISTAKE', when: (f) => f.what_youll_learn?.length || f.outcomes?.length, brief: 'Open with a common mistake or frustration the workshop fixes (from what_youll_learn/outcomes), then the fix is coming live.' },
+  { name: 'THE BIG MISTAKE', when: (f) => f.pain_points?.length || f.what_youll_learn?.length || f.outcomes?.length, brief: 'Open with a frustration the workshop ends (pain_points, or what_youll_learn/outcomes), make them feel it, then the fix is coming live.' },
   { name: 'WHY LIVE', when: () => true, brief: 'Why being there LIVE beats hearing about it later: asking questions, the energy of the room, walking out with a plan.' },
 ];
 export function buildBrief(ws, phase, today, previous = []) {
@@ -197,23 +205,28 @@ function rescheduleExtra(f = {}) {
     : `\nIMPORTANT: the LENGTH also changed: it is now ${f.length_text} instead of ${f.old_length_text}. Say this clearly in the first two lines, together with the new date.`;
 }
 
-// One call to the message model (daily messages and polls)
+// One call to the message model (daily messages and polls).
+// If the API rejects the newer request options (effort, refusal fallback) for this account or model,
+// it retries once without them and keeps doing so, instead of every message ending up as the template.
+let plainRequests = false;
 async function askMsgModel(system, content) {
   const thinks = THINKS(MSG_MODEL);
-  const create = thinks ? (body) => ai().beta.messages.create(body) : (body) => ai().messages.create(body);
-  const res = await create({
-    model: MSG_MODEL,
-    ...(thinks
-      ? {
-        max_tokens: 16000, // thinking counts toward this; the message itself is short
-        output_config: { effort: 'medium' },
-        ...(/sonnet-5|opus-5|fable/i.test(MSG_MODEL) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-      }
-      : { max_tokens: 4000, ...(/haiku/i.test(MSG_MODEL) ? { temperature: 1 } : {}) }), // older models
-    system,
-    messages: [{ role: 'user', content }],
-  });
-  return textOf(res);
+  const base = { model: MSG_MODEL, system, messages: [{ role: 'user', content }] };
+  const plain = () => ai().messages.create({ ...base, max_tokens: thinks ? 16000 : 4000, ...(/haiku-4/i.test(MSG_MODEL) ? { temperature: 1 } : {}) });
+  if (!thinks || plainRequests) return textOf(await plain());
+  try {
+    return textOf(await ai().beta.messages.create({
+      ...base,
+      max_tokens: 16000, // thinking counts toward this; the message itself is short
+      output_config: { effort: 'medium' },
+      ...(/sonnet-5|opus-5|fable/i.test(MSG_MODEL) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+    }));
+  } catch (e) {
+    if (!(e instanceof Anthropic.BadRequestError)) throw e;
+    console.warn(`Claude rejected the request options (${e.message}); using plain requests from now on`);
+    plainRequests = true;
+    return textOf(await plain());
+  }
 }
 
 export async function draftMessage(ws, phase, previous = [], feedback = '', today = '') {
@@ -348,7 +361,7 @@ function linkLine(ws, phase) {
   return ''; // the bold label above each link explains it, no extra line needed
 }
 
-export function fallback(ws, phase) {
+export function fallback(ws, phase, n = 0) {
   const f = ws.factSheet || {};
   const title = f.title || ws.name;
   const when = f.time_text || '';
@@ -385,10 +398,39 @@ export function fallback(ws, phase) {
   if (phase === 'dayof') {
     return `🚀 *It's TODAY!*\n\n*${title}*${host} goes live *today, ${when || 'the scheduled time'}*.\n\nThis is the moment you joined for 💪${list}\n\nGrab a notebook, find a quiet spot and join a few minutes early.\n\nBring your questions. The first few minutes set the tone, so be there right from the start ⏰`;
   }
-  if (setup && phase === 'hype') {
-    return `🔥 *${title}* is coming, and you're in!\n\n🛠️ Setup call: *${setup}*\n📅 Workshop: *${at}*${list}\n\nCome to both: the setup call gets you ready, the workshop is where it all happens.\n\nThe people who show up live get the most out of it ⚡\n\nBlock both times right now 🙌`;
+  // Daily hype: a different headline and focus each day, built from the landing page's own specifics
+  return hypeFallback(f, title, at, setup, n);
+}
+
+// Short, concrete points from the fact sheet, in the page's words ("Lead engine: audit your website, ..." -> kept short)
+function pointsFrom(list, max = 3) {
+  const out = [];
+  for (const raw of list || []) {
+    let x = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!x) continue;
+    if (x.split(' ').length > 12) x = x.split(/,|;| and (?=[a-z])/)[0].trim(); // first part only
+    if (x.split(' ').length > 12 || out.includes(x)) continue;
+    out.push(x.charAt(0).toUpperCase() + x.slice(1));
+    if (out.length === max) break;
   }
-  return `🔥 *${title}* is coming, and you're in!\n\n📅 *${at}*${list}\n\nThis is your chance to learn it live, ask your questions and leave with a clear next step.\n\nThe people who show up live get the most out of it. Don't be the one catching up later ⚡\n\nBlock the time right now 🙌`;
+  return out;
+}
+
+function hypeFallback(f, title, at, setup, n) {
+  const build = pointsFrom(f.what_youll_build), learn = pointsFrom(f.what_youll_learn), outs = pointsFrom(f.outcomes), pains = pointsFrom(f.pain_points, 1);
+  const hookOf = (x) => { const t = String(x || '').trim(); return t && t.split(/\s+/).length <= 16 ? t.replace(/[.!]+$/, '') : ''; };
+  const promise = hookOf(f.big_promise) || hookOf(f.tagline);
+  const when = setup ? `🛠️ Setup call: *${setup}*\n📅 Live workshop: *${at}*` : `📅 *${title}* goes live *${at}*`;
+  const bullets = (xs) => xs.length ? '\n\n' + xs.map((x) => `👉 ${x}`).join('\n') : '';
+  const variants = [
+    build.length && `🚀 *YOU'LL BUILD THIS LIVE*\n\nNot theory. By the end of *${title}* you walk out with real work done.${bullets(build)}\n\n${when}\n\nImagine having all of this ready the same day ⚡ Be there live and build it with us 🙌`,
+    learn.length && `👀 *SNEAK PEEK*\n\n${promise ? `🔥 ${promise}.` : `🔥 Here's a first look at what's coming in *${title}*.`}${bullets(learn)}\n\n${when}\n\nThis is the stuff people wish they'd known years ago. Be in the room when it's revealed 🙌`,
+    pains.length && `😤 *SOUND FAMILIAR?*\n\n"${pains[0]}"\n\nThat ends at *${title}*. Live, step by step.${bullets(learn.length ? learn.slice(0, 2) : outs.slice(0, 2))}\n\n${when}\n\nCome ready to fix it for good. See you there live 🔥`,
+    outs.length && `🎯 *YOUR AFTER PICTURE*\n\nWalk into *${title}* one way. Walk out another.${bullets(outs)}\n\n${when}\n\nThat change happens live, in the room. Don't hear about it later ⚡ Block the time now 🙌`,
+    f.host && `🎤 *MEET YOUR HOST*\n\n*${f.host}* is taking you through *${title}* live${f.host_credentials?.[0] ? `: ${String(f.host_credentials[0]).trim()}` : ''}.${bullets((learn.length ? learn : build).slice(0, 2))}\n\n${when}\n\nBring your questions. Getting them answered live is half the value 🔥`,
+  ].filter(Boolean);
+  if (!variants.length) variants.push(`🔥 *GET READY*\n\n*${title}* is coming, and you're in!${promise ? `\n\n${promise}.` : ''}\n\n${when}\n\nCome with your questions and be there from the first minute ⚡ Block the time now 🙌`);
+  return variants[n % variants.length];
 }
 
 // Links are always added by code, never written by the AI
@@ -398,20 +440,26 @@ export function withLinks(msg, ws, phase) {
 
 // Full pipeline: up to 3 AI attempts, then fallback
 // `today` (YYYY-MM-DD, the day it goes out) sets how far along the build-up is
+// Style rules (length, emojis, bold, line length) are only nudges: a Claude draft that breaks only those is still
+// far better than the template. Anything about FACTS (made-up numbers, wrong day, price, links, selling, setup call) is never accepted.
+const STYLE_ONLY = /^(too short|too long|use 3-5 emojis|too many emojis|a line is|bold the workshop|too much bold|start with a short bold headline)/;
+export const onlyStyle = (issues) => issues.length > 0 && issues.every((x) => STYLE_ONLY.test(x));
+
 export async function composeMessage(ws, phase, previous, today = '') {
-  let feedback = '';
+  let feedback = '', best = null, lastError = '';
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const draft = await draftMessage(ws, phase, previous, feedback, today);
       const issues = validate(draft, ws, phase);
       if (!issues.length) return { text: draft, source: 'ai', attempts: attempt };
+      if (onlyStyle(issues) && (!best || issues.length <= best.issues.length)) best = { text: draft, issues, attempt };
       feedback = issues.join('; ');
     } catch (e) {
-      feedback = '';
-      if (attempt === 3) return { text: fallback(ws, phase), source: 'fallback', error: e.message };
+      feedback = ''; lastError = e.message;
     }
   }
-  return { text: fallback(ws, phase), source: 'fallback', error: `AI drafts failed checks: ${feedback}` };
+  if (best) return { text: best.text, source: 'ai', attempts: best.attempt, note: `minor style issues: ${best.issues.join('; ')}` };
+  return { text: fallback(ws, phase, previous.length), source: 'fallback', error: feedback ? `AI drafts failed checks: ${feedback}` : `Claude could not be reached (${lastError})` };
 }
 
 // ---------- Polls ----------

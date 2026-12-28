@@ -144,6 +144,9 @@ The daily messages are written as a **build-up**, like announcements a community
 - Each one opens with a short bold **headline** for that day's angle (e.g. 🚨 *SNEAK PEEK*, 🎤 *MEET YOUR HOST*).
 - The **angle changes every day**: a sneak peek of what they'll learn, the before → after, the host, who it's for, a bonus, a common mistake it fixes, why to be there live. Only angles the fact sheet has facts for are used.
 - The **energy rises** as the day gets closer: early buzz (a week or more out), building momentum (3-5 days out), then "almost here".
+- Every line uses the landing page's own specifics: what they'll **build**, learn and walk out with, the **pains** it ends, the big promise. Generic filler lines are not allowed.
+- **Rebuild each fact sheet once** (Programmes → Build) after updating: it now also captures the page's big promise, pain points and what you build in the workshop, which gives the messages much more to work with.
+- If a Claude draft only breaks a style rule (a bit long, one emoji too many), it's still used. Only a draft with a fact problem (a number or day not on the page, price, a link) is replaced by the safe template, and the Activity log says why.
 
 ## How it avoids made-up content
 
